@@ -2,6 +2,7 @@ import { ref } from 'vue'
 
 export interface MusicInfo {
   songmid: string
+  qqSongId?: number
   name: string
   singer: string
   album?: string
@@ -11,7 +12,7 @@ export interface MusicInfo {
   unavailable?: boolean
   // 汽水原创原声等没有可解析音源的条目，只在列表里展示
   noSource?: boolean
-  platform?: 'netease' | 'soda'
+  platform?: 'netease' | 'soda' | 'qq'
 }
 
 export function useNetease() {

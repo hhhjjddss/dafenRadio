@@ -34,6 +34,7 @@
             <button class="round-action platform-trigger" :class="{ on: platformOpen, connected: accountConnected, soda: activePlatform === 'soda' }" aria-label="切换平台" data-tip="平台" @click="emit('toggle-platform')">
               <transition name="logo-swap">
                 <img v-if="activePlatform === 'soda'" key="soda" class="platform-trigger-logo" :src="sodaLogo" alt="" />
+                <img v-else-if="activePlatform === 'qq'" key="qq" class="platform-trigger-logo" :src="qqLogo" alt="" />
                 <img v-else-if="connected" key="netease" class="platform-trigger-logo" :src="neteaseLogo" alt="" />
                 <ArrowLeftRight v-else key="swap" :size="16" />
               </transition>
@@ -51,10 +52,10 @@
                   <span class="p-copy"><strong>汽水音乐</strong><small>{{ activePlatform === 'soda' ? (sodaConnected ? '已连接 · 当前平台' : '未连接 · 点击登录') : (sodaConnected ? '已连接 · 点击切换' : '点击登录') }}</small></span>
                   <span class="p-live" :class="{ off: !(activePlatform === 'soda' && sodaConnected) }"></span>
                 </button>
-                <button class="platform-item disabled" disabled>
+                <button class="platform-item" :class="{ active: activePlatform === 'qq' }" @click="emit('open-platform', 'qq')">
                   <img class="p-logo" :src="qqLogo" alt="" />
-                  <span class="p-copy"><strong>QQ 音乐</strong><small>即将接入</small></span>
-                  <span class="p-live off"></span>
+                  <span class="p-copy"><strong>QQ 音乐</strong><small>{{ activePlatform === 'qq' ? (qqConnected ? '已连接 · 当前平台' : '未连接 · 点击登录') : (qqConnected ? '已连接 · 点击切换' : '点击登录') }}</small></span>
+                  <span class="p-live" :class="{ off: !(activePlatform === 'qq' && qqConnected) }"></span>
                 </button>
               </div>
             </transition>
@@ -73,10 +74,20 @@
         </button>
         <!-- 资料同步完成（有昵称）后再展示会员/等级，避免未同步时误标成「VIP · 无等级」 -->
         <div v-if="account.name" class="account-meta">
-          <span v-if="account.vip" class="vip-badge" :class="[account.vip, { soda: activePlatform === 'soda' }]">
+          <span v-if="account.vip" class="vip-badge" :class="[account.vip, { soda: activePlatform === 'soda', qq: activePlatform === 'qq' }]">
             {{ account.vip === 'svip' ? 'SVIP' : 'VIP' }}
           </span>
-          <span v-if="account.level" class="level-badge">Lv{{ account.level }}</span>
+          <!-- QQ 的等级标识：黑色胶囊 + 耳机图形 + S 等级，与官方一致 -->
+          <span v-if="account.levelLabel === '音响力'" class="level-badge power-badge" :aria-label="`音响力 S${account.level || 0}`">
+            <svg class="power-glyph" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="5.4" cy="11.8" r="3.1" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M5.4 8.7A7.2 7.2 0 0 1 16.8 12.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <circle cx="16.4" cy="14.6" r="2.1" fill="currentColor" />
+            </svg>
+            <b>S{{ account.level || 0 }}</b>
+          </span>
+          <span v-else-if="account.levelLabel" class="level-badge">{{ account.levelLabel }}{{ account.level ? ` ${account.level}` : '' }}</span>
+          <span v-else-if="account.level" class="level-badge">Lv{{ account.level }}</span>
           <span v-else class="level-badge level-empty">无等级</span>
         </div>
       </div>
@@ -94,6 +105,7 @@ interface AccountProfile {
   name: string
   avatar: string
   level: number
+  levelLabel?: string
   vip: '' | 'vip' | 'svip'
 }
 
@@ -105,9 +117,10 @@ defineProps<{
   navOpen: boolean
   platformOpen: boolean
   activeNav: NavKey
-  activePlatform: 'netease' | 'soda'
+  activePlatform: 'netease' | 'soda' | 'qq'
   connected: boolean
   sodaConnected: boolean
+  qqConnected: boolean
   account: AccountProfile
   accountConnected: boolean
   accountTip: string
@@ -122,7 +135,7 @@ const emit = defineEmits<{
   navigate: [key: NavKey]
   'open-search': []
   'locate-favorites': []
-  'open-platform': [platform: 'netease' | 'soda']
+  'open-platform': [platform: 'netease' | 'soda' | 'qq']
   'open-settings': []
   'open-login': []
 }>()
@@ -171,7 +184,7 @@ const navItems = [
   transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
 }
 .round-action:hover, .round-action.on { color: #000; border-color: var(--glass-border); background: var(--glass-bg); }
-.round-action.on { color: var(--amber); }
+.round-action.on { color: var(--play-accent); }
 .round-action.platform-trigger:hover, .round-action.platform-trigger.on { color: var(--brand-accent-deep); border-color: var(--brand-accent-line); background: var(--brand-accent-soft); }
 .platform-trigger-logo { width: 18px; height: 18px; display: block; border-radius: 5px; object-fit: cover; }
 /* 切换平台时顶栏图标做一次交换：旧图标缩转淡出，新图标缩转弹入，两者叠在同一格内 */
@@ -213,7 +226,7 @@ const navItems = [
 }
 .nav-item:hover { background: var(--glass-bg-hover); color: #000; }
 .nav-item.active { background: var(--glass-bg); border: 1px solid var(--glass-border); color: #000; box-shadow: inset 0 1px 0 var(--glass-shine); }
-.nav-item.active .nav-glyph { color: var(--amber); }
+.nav-item.active .nav-glyph { color: var(--play-accent); }
 .nav-glyph { width: 18px; display: grid; place-items: center; color: #191722; transition: color var(--t-fast); }
 .nav-item:hover .nav-glyph { color: #000; }
 .nav-glyph :deep(svg) { display: block; }
@@ -350,6 +363,14 @@ const navItems = [
   letter-spacing: 0.04em;
   box-shadow: none;
 }
+/* QQ 音乐会员标：浅绿底 + 白字 */
+.vip-badge.qq,
+.vip-badge.qq.svip {
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: none;
+}
 .level-badge {
   padding: 1px 6px;
   border-radius: 6px;
@@ -367,6 +388,27 @@ const navItems = [
   font-family: var(--font-body);
   font-weight: 500;
   letter-spacing: 0;
+}
+/* QQ 音响力等级标识：黑色胶囊，左侧耳机轮廓，右侧 S 等级 */
+.level-badge.power-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px 5px 1px 2px;
+  border-radius: 999px;
+  background: #17181d;
+  color: #fff;
+  font: 700 8.5px/1.1 var(--font-mono);
+  letter-spacing: 0.02em;
+}
+.power-badge b {
+  font-weight: 700;
+}
+.power-glyph {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  color: #fff;
 }
 
 /* ---- 浮层定位：探索页 / 歌单页工具带压在内容之上 ---- */

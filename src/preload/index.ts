@@ -30,7 +30,7 @@ const api = {
     playing: boolean
     loading: boolean
     hasTrack: boolean
-    platform: 'netease' | 'soda'
+    platform: 'netease' | 'soda' | 'qq'
     vip: string
     lyric: string
     favorite: boolean
@@ -74,15 +74,34 @@ const api = {
 
   // 网易云登录、搜索与音频地址
   neteaseSearch: (keyword: string) => ipcRenderer.invoke('netease:search', keyword),
+  qqSearch: (keyword: string) => ipcRenderer.invoke('qq:search', keyword),
+  qqLibrary: () => ipcRenderer.invoke('qq:library'),
+  qqRecommend: () => ipcRenderer.invoke('qq:recommend'),
+  qqPlaylist: (id: string, liked = false) => ipcRenderer.invoke('qq:playlist', id, liked),
+  qqLiked: () => ipcRenderer.invoke('qq:liked'),
+  qqAutoplay: (seedIds: number[], limit = 50) => ipcRenderer.invoke('qq:autoplay', seedIds, limit),
+  qqRadar: (page = 1) => ipcRenderer.invoke('qq:radar', page),
+  qqComments: (songId: string, offset = 0, limit = 50) => ipcRenderer.invoke('qq:comments', songId, offset, limit),
+  qqLike: (songId: number, songMid: string, liked: boolean) => ipcRenderer.invoke('qq:like', songId, songMid, liked),
+  qqLoginQr: () => ipcRenderer.invoke('qq:loginQr'),
+  qqSessionInfo: () => ipcRenderer.invoke('qq:sessionInfo'),
+  qqLogout: () => ipcRenderer.invoke('qq:logout'),
+  onQqLoginState: (callback: (state: any) => void) => {
+    const handler = (_: any, state: any) => callback(state)
+    ipcRenderer.on('qq:login-state', handler)
+    return () => ipcRenderer.removeListener('qq:login-state', handler)
+  },
   neteaseLibrary: () => ipcRenderer.invoke('netease:library'),
   neteaseCollection: (kind: string, collectionId: string) => ipcRenderer.invoke('netease:collection', kind, collectionId),
   neteaseLiked: () => ipcRenderer.invoke('netease:liked'),
   neteaseHeartbeat: (songId: string, playlistId: string, count = 30) => ipcRenderer.invoke('netease:heartbeat', songId, playlistId, count),
   neteasePersonalFm: (count = 30) => ipcRenderer.invoke('netease:personal-fm', count),
   neteaseLike: (songId: string, like: boolean) => ipcRenderer.invoke('netease:like', songId, like),
-  neteaseScrobble: (songId: string, playedSeconds: number, sourceId = '') => ipcRenderer.invoke('netease:scrobble', songId, playedSeconds, sourceId),
+  neteaseScrobble: (songId: string, playedSeconds: number, sourceId = '', totalSeconds = 0, name = '', artist = '') => ipcRenderer.invoke('netease:scrobble', songId, playedSeconds, sourceId, totalSeconds, name, artist),
   neteaseLyrics: (songId: string) => ipcRenderer.invoke('netease:lyrics', songId),
   neteaseLyricsSearch: (name: string, singer: string, duration = 0) => ipcRenderer.invoke('netease:lyricsSearch', name, singer, duration),
+  neteaseComments: (songId: string, offset = 0, limit = 30, preview = false) => ipcRenderer.invoke('netease:comments', songId, offset, limit, preview),
+  neteaseCommentReplies: (songId: string, parentCommentId: string, limit = 20, time = 0) => ipcRenderer.invoke('netease:commentReplies', songId, parentCommentId, limit, time),
   neteaseConfigured: () => ipcRenderer.invoke('netease:configured'),
   neteaseSessionInfo: () => ipcRenderer.invoke('netease:sessionInfo') as Promise<{ success: boolean; data?: { connected: boolean; expired: boolean }; error?: string }>,
   neteaseLoginQr: () => ipcRenderer.invoke('netease:loginQr'),
@@ -100,6 +119,7 @@ const api = {
   sodaPlaylist: (playlistId: string) => ipcRenderer.invoke('soda:playlist', playlistId),
   sodaSearchPlaylists: (keyword: string) => ipcRenderer.invoke('soda:searchPlaylists', keyword),
   sodaLyrics: (songId: string) => ipcRenderer.invoke('soda:lyrics', songId),
+  sodaComments: (songId: string, cursor = '0', count = 20) => ipcRenderer.invoke('soda:comments', songId, cursor, count),
   sodaLoginQr: () => ipcRenderer.invoke('soda:loginQr'),
   sodaLoginState: () => ipcRenderer.invoke('soda:loginState'),
   onSodaLoginState: (callback: (state: any) => void) => {
@@ -131,8 +151,8 @@ const api = {
   favoritesSave: (data: any[]) => ipcRenderer.invoke('favorites:save', data),
 
   // 设置：上次选择的平台（同步读取，首帧即可用）
-  initialPlatform: ipcRenderer.sendSync('settings:platform-sync') as '' | 'netease' | 'soda',
-  setPlatform: (platform: 'netease' | 'soda') => ipcRenderer.send('settings:set-platform', platform),
+  initialPlatform: ipcRenderer.sendSync('settings:platform-sync') as '' | 'netease' | 'soda' | 'qq',
+  setPlatform: (platform: 'netease' | 'soda' | 'qq') => ipcRenderer.sendSync('settings:set-platform-sync', platform),
   // 新手引导完成标记：存主进程，避免开发换端口或多开时 localStorage 丢标记
   initialOnboardingDone: ipcRenderer.sendSync('settings:onboarding-sync') as boolean,
   setOnboardingDone: () => ipcRenderer.send('settings:set-onboarding-done')

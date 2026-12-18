@@ -1,5 +1,6 @@
 export type NeteaseQuality = 'standard' | 'exhigh' | 'lossless' | 'jyeffect' | 'vivid'
 export type SodaQuality = 'highest' | 'higher'
+export type QqQuality = '320' | '128' | 'flac'
 export type VipTier = '' | 'vip' | 'svip'
 export type QualityIcon = 'vivid' | 'spatial' | 'sq' | 'hq' | 'std'
 
@@ -37,6 +38,12 @@ export const NETEASE_QUALITY_OPTIONS: QualityOption<NeteaseQuality>[] = [
 export const SODA_QUALITY_OPTIONS: QualityOption<SodaQuality>[] = [
   { value: 'highest', label: '极高音质', hint: 'AAC 约 256kbps', icon: 'hq' },
   { value: 'higher', label: '标准音质', hint: 'AAC 约 128kbps', icon: 'std' }
+]
+
+export const QQ_QUALITY_OPTIONS: QualityOption<QqQuality>[] = [
+  { value: 'flac', label: '无损', alias: 'FLAC', vip: 'vip', icon: 'sq' },
+  { value: '320', label: '高品', alias: '320kbps', icon: 'hq' },
+  { value: '128', label: '标准', alias: '128kbps', icon: 'std' }
 ]
 
 export const NETEASE_QUALITY_STORAGE = 'dafen:quality-netease'

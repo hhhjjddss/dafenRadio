@@ -12,11 +12,12 @@ if (process.platform === 'win32') {
   } catch {}
 }
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { beginNeteaseLogin, getNeteaseCollectionTracks, getNeteaseHeartbeat, getNeteaseLibrary, getNeteaseLikedSongs, getNeteaseLoginState, getNeteaseLyrics, getNeteasePersonalFm, getNeteaseSessionInfo, getNeteaseSongUrl, hasNeteaseSession, logoutNetease, neteaseCacheDir, scrobbleNetease, searchNetease, searchNeteaseLyrics, setNeteaseLike, stopNeteaseApi } from './netease-api'
-import { beginSodaLogin, getSodaLyrics, getSodaPcLibrary, getSodaPcLikedTracks, getSodaPlaylistTracks, getSodaRecommendations, getSodaSongUrl, getSodaLoginState, hasSodaSession, logoutSoda, refreshSodaSessionInfo, searchSodaPlaylists, setSodaLike } from './soda-api'
+import { beginNeteaseLogin, getNeteaseCollectionTracks, getNeteaseCommentReplies, getNeteaseComments, getNeteaseHeartbeat, getNeteaseLibrary, getNeteaseLikedSongs, getNeteaseLoginState, getNeteaseLyrics, getNeteasePersonalFm, getNeteaseSessionInfo, getNeteaseSongUrl, hasNeteaseSession, logoutNetease, neteaseCacheDir, scrobbleNetease, searchNetease, searchNeteaseLyrics, setNeteaseLike, stopNeteaseApi } from './netease-api'
+import { beginSodaLogin, getSodaComments, getSodaLyrics, getSodaPcLibrary, getSodaPcLikedTracks, getSodaPlaylistTracks, getSodaRecommendations, getSodaSongUrl, getSodaLoginState, hasSodaSession, logoutSoda, refreshSodaSessionInfo, searchSodaPlaylists, setSodaLike } from './soda-api'
 import { closeAllSignerSessions, stopSignerAssets } from './soda-signer'
 import { getQishuiAudio, getQishuiFeedTracks, getQishuiLyrics, getQishuiPlaylistTracks, getQishuiSearchPlaylists } from './qishui-api'
 import { searchOnlineLyrics } from './lyrics'
+import { beginQqLogin, getQqAutoplay, getQqComments, getQqLikedSongs, getQqLibrary, getQqPlaylistTracks, getQqRadar, getQqRecommendedPlaylists, getQqSessionInfo, getQqSongUrl, logoutQq, searchQq, setQqLike, startQqApi } from './qq-api'
 
 // 汽水取流：车机协议优先（登录后按账号权限下发），失败回退分享页 H5（自带签名过期重试）
 async function resolveSodaPlayback(songId: string, quality?: string, force?: boolean) {
@@ -40,7 +41,7 @@ const SETTINGS_FILE = join(app.getPath('userData'), 'app-settings.json')
 type AppSettings = {
   // 旧版允许自选数据目录，现在只作为一次性迁移的来源保留，不再提供修改入口
   dataDir?: string
-  platform?: 'netease' | 'soda'
+  platform?: 'netease' | 'soda' | 'qq'
   onboardingDone?: boolean
   // 桌面歌词悬浮条最后一次拖到的位置
   lyricsPos?: { x: number; y: number }
@@ -269,7 +270,7 @@ type TrayPlayerState = {
   // 切歌取流中：桌面歌词条据此显示 logo 跳动动画
   loading: boolean
   hasTrack: boolean
-  platform: 'netease' | 'soda'
+  platform: 'netease' | 'soda' | 'qq'
   vip: string
   // 桌面歌词悬浮条用：当前歌词行与收藏状态
   lyric: string
@@ -601,9 +602,44 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', () => showMainWindow())
 }
 
+// 封面取色用的色彩换算：先按色相归类，再压回适合浅色界面的明度区间
+function rgbToHsl(r: number, g: number, b: number) {
+  const red = r / 255, green = g / 255, blue = b / 255
+  const max = Math.max(red, green, blue), min = Math.min(red, green, blue)
+  const l = (max + min) / 2
+  if (max === min) return { h: 0, s: 0, l }
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h: number
+  if (max === red) h = (green - blue) / d + (green < blue ? 6 : 0)
+  else if (max === green) h = (blue - red) / d + 2
+  else h = (red - green) / d + 4
+  return { h: h * 60, s, l }
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hue = ((h % 360) + 360) % 360
+  const c = (1 - Math.abs(2 * l - 1)) * s
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1))
+  const m = l - c / 2
+  let rgb: [number, number, number]
+  if (hue < 60) rgb = [c, x, 0]
+  else if (hue < 120) rgb = [x, c, 0]
+  else if (hue < 180) rgb = [0, c, x]
+  else if (hue < 240) rgb = [0, x, c]
+  else if (hue < 300) rgb = [x, 0, c]
+  else rgb = [c, 0, x]
+  return [
+    Math.round((rgb[0] + m) * 255),
+    Math.round((rgb[1] + m) * 255),
+    Math.round((rgb[2] + m) * 255)
+  ]
+}
+
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return
   electronApp.setAppUserModelId('com.dafen.radio')
+  void startQqApi(DATA_DIR).catch(error => console.error('[QQ音乐] 本地接口启动失败:', error))
 
   // 汽水音源放在抖音 CDN：请求只要带 Referer 就回 403 HTML，媒体元素又无法用
   // referrerPolicy 关掉它，只能在网络层剥掉，否则 <audio> 会报 Format error。
@@ -631,11 +667,17 @@ app.whenReady().then(() => {
   ipcMain.on('settings:platform-sync', (event) => {
     event.returnValue = appSettings.platform || ''
   })
-  ipcMain.on('settings:set-platform', (_, platform: string) => {
-    if (platform !== 'netease' && platform !== 'soda') return
+  const persistPlatform = (platform: string) => {
+    if (platform !== 'netease' && platform !== 'soda' && platform !== 'qq') return
     if (appSettings.platform === platform) return
     appSettings.platform = platform
     saveAppSettings()
+  }
+  ipcMain.on('settings:set-platform', (_, platform: string) => persistPlatform(platform))
+  // 同步版本：切完平台立刻退出应用也不会丢，重启后仍然是刚选的平台
+  ipcMain.on('settings:set-platform-sync', (event, platform: string) => {
+    persistPlatform(platform)
+    event.returnValue = true
   })
 
   // 引导是否看完也存在主进程：localStorage 跟着页面来源走，开发换端口或多开会丢
@@ -741,8 +783,57 @@ app.whenReady().then(() => {
 
   // 搜索
   ipcMain.handle('netease:search', async (_, keyword: string) => {
-    try { return { success: true, data: await searchNetease(keyword) } }
+    try {
+      const status = await getNeteaseSessionInfo()
+      if (!status.connected) throw new Error('网易云音乐未登录，请先扫码登录后再搜索')
+      return { success: true, data: await searchNetease(keyword) }
+    }
     catch (error: any) { return { success: false, error: error.message } }
+  })
+  ipcMain.handle('qq:search', async (_, keyword: string) => {
+    try { return { success: true, data: await searchQq(keyword) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐搜索失败' } }
+  })
+  ipcMain.handle('qq:library', async () => {
+    try { return { success: true, data: await getQqLibrary() } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐歌单读取失败' } }
+  })
+  ipcMain.handle('qq:recommend', async () => {
+    try { return { success: true, data: await getQqRecommendedPlaylists() } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐推荐歌单读取失败' } }
+  })
+  ipcMain.handle('qq:playlist', async (_, id: string, liked = false) => {
+    try { return { success: true, data: await getQqPlaylistTracks(id, Boolean(liked)) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐歌单读取失败' } }
+  })
+  ipcMain.handle('qq:liked', async () => {
+    try { return { success: true, data: await getQqLikedSongs() } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐收藏读取失败' } }
+  })
+  ipcMain.handle('qq:autoplay', async (_, seedIds: number[], limit?: number) => {
+    try { return { success: true, data: await getQqAutoplay(seedIds, limit) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐心动队列读取失败' } }
+  })
+  ipcMain.handle('qq:radar', async (_, page = 1) => {
+    try { return { success: true, data: await getQqRadar(page) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐推荐播放加载失败' } }
+  })
+  ipcMain.handle('qq:comments', async (_, songId: string, offset = 0, limit = 50) => {
+    try { return { success: true, data: await getQqComments(songId, offset, limit) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐评论读取失败' } }
+  })
+  ipcMain.handle('qq:like', async (_, songId: number, songMid: string, liked: boolean) => {
+    try { return { success: true, data: await setQqLike(songId, songMid, Boolean(liked)) } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐收藏同步失败' } }
+  })
+  ipcMain.handle('qq:loginQr', async () => {
+    try { return { success: true, data: await beginQqLogin() } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐二维码获取失败' } }
+  })
+  ipcMain.handle('qq:sessionInfo', async () => ({ success: true, data: await getQqSessionInfo() }))
+  ipcMain.handle('qq:logout', async () => {
+    try { await logoutQq(); return { success: true } }
+    catch (error: any) { return { success: false, error: error?.message || 'QQ 音乐退出登录失败' } }
   })
   ipcMain.handle('netease:library', async () => {
     try { return { success: true, data: await getNeteaseLibrary() } }
@@ -768,8 +859,8 @@ app.whenReady().then(() => {
     try { return { success: true, data: await setNeteaseLike(songId, like) } }
     catch (error: any) { return { success: false, error: error.message } }
   })
-  ipcMain.handle('netease:scrobble', async (_, songId: string, playedSeconds: number, sourceId?: string) => {
-    try { return { success: true, data: await scrobbleNetease(songId, playedSeconds, sourceId) } }
+  ipcMain.handle('netease:scrobble', async (_, songId: string, playedSeconds: number, sourceId?: string, totalSeconds?: number, name?: string, artist?: string) => {
+    try { return { success: true, data: await scrobbleNetease(songId, playedSeconds, sourceId, totalSeconds, name, artist) } }
     catch (error: any) { return { success: false, error: error.message } }
   })
   ipcMain.handle('netease:lyrics', async (_, songId: string) => {
@@ -784,6 +875,14 @@ app.whenReady().then(() => {
     } catch (error: any) {
       return { success: false, error: error.message }
     }
+  })
+  ipcMain.handle('netease:comments', async (_, songId: string, offset?: number, limit?: number, preview?: boolean) => {
+    try { return { success: true, data: await getNeteaseComments(songId, offset, limit, preview) } }
+    catch (error: any) { return { success: false, error: error.message } }
+  })
+  ipcMain.handle('netease:commentReplies', async (_, songId: string, parentCommentId: string, limit?: number, time?: number) => {
+    try { return { success: true, data: await getNeteaseCommentReplies(songId, parentCommentId, limit, time) } }
+    catch (error: any) { return { success: false, error: error.message } }
   })
   ipcMain.handle('netease:configured', async () => ({ success: true, data: await hasNeteaseSession() }))
   ipcMain.handle('netease:sessionInfo', async () => ({ success: true, data: await getNeteaseSessionInfo() }))
@@ -800,9 +899,21 @@ app.whenReady().then(() => {
   // force 表示绕过缓存重新取地址（汽水签名链接失效后播放器会重试一次）
   ipcMain.handle('player:play', async (_, songId: string, platform: string, quality?: string, force?: boolean) => {
     try {
+      if (platform === 'soda') {
+        const status = await refreshSodaSessionInfo()
+        if (!status.connected) throw new Error('汽水音乐未登录，请先扫码登录后再播放')
+      } else if (platform === 'qq') {
+        const status = await getQqSessionInfo()
+        if (!status.connected) throw new Error('QQ 音乐未登录，请先扫码登录后再播放')
+      } else {
+        const status = await getNeteaseSessionInfo()
+        if (!status.connected) throw new Error('网易云音乐未登录，请先扫码登录后再播放')
+      }
       const data = platform === 'soda'
         ? await resolveSodaPlayback(songId, quality, Boolean(force))
-        : await getNeteaseSongUrl(songId, quality)
+        : platform === 'qq'
+          ? await getQqSongUrl(songId, quality || '320')
+          : await getNeteaseSongUrl(songId, quality)
       return { success: true, data }
     } catch (error: any) { return { success: false, error: error.message } }
   })
@@ -858,7 +969,11 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('soda:searchPlaylists', async (_, keyword: string) => {
-    try { return { success: true, data: await getQishuiSearchPlaylists(keyword) } }
+    try {
+      const status = await refreshSodaSessionInfo()
+      if (!status.connected) throw new Error('汽水音乐未登录，请先扫码登录后再搜索')
+      return { success: true, data: await getQishuiSearchPlaylists(keyword) }
+    }
     catch (error: any) {
       console.warn('[汽水] 车机歌单搜索失败，回退 H5:', error?.message || error)
       try { return { success: true, data: await searchSodaPlaylists(keyword) } }
@@ -873,6 +988,10 @@ app.whenReady().then(() => {
       console.warn('[汽水] 车机歌词读取失败，回退 H5:', error?.message || error)
     }
     try { return { success: true, data: await getSodaLyrics(songId) } }
+    catch (error: any) { return { success: false, error: error.message } }
+  })
+  ipcMain.handle('soda:comments', async (_, songId: string, cursor = '0', count = 20) => {
+    try { return { success: true, data: await getSodaComments(songId, cursor, count) } }
     catch (error: any) { return { success: false, error: error.message } }
   })
 
@@ -899,18 +1018,39 @@ app.whenReady().then(() => {
       if (buffer.length > MAX_BYTES) throw new Error('封面图片过大')
       const image = nativeImage.createFromBuffer(buffer)
       if (image.isEmpty()) throw new Error('图片解码失败')
-      const small = image.resize({ width: 24, height: 24, quality: 'good' })
+      const small = image.resize({ width: 32, height: 32, quality: 'good' })
       const bitmap = small.toBitmap() // BGRA
-      let red = 0, green = 0, blue = 0, count = 0
+      // 直接对全图求平均会得到一块浑浊的中间色：改成按色相分桶，
+      // 取「占比最大且够鲜艳」的那一族，再把明度/饱和度收进浅色界面好看的区间
+      const buckets = new Map<number, { weight: number; red: number; green: number; blue: number }>()
       for (let i = 0; i < bitmap.length; i += 4) {
         const b = bitmap[i], g = bitmap[i + 1], r = bitmap[i + 2]
-        if (Math.max(r, g, b) - Math.min(r, g, b) > 24 && (r + g + b) / 3 > 40) {
-          red += r; green += g; blue += b; count++
-        }
+        const hsl = rgbToHsl(r, g, b)
+        // 近白、近黑和灰调像素不参与主色：它们只会把颜色拉灰
+        if (hsl.s < 0.16 || hsl.l < 0.12 || hsl.l > 0.93) continue
+        const key = Math.floor(hsl.h / 20)
+        const weight = hsl.s * (1 - Math.abs(hsl.l - 0.55))
+        const bucket = buckets.get(key) || { weight: 0, red: 0, green: 0, blue: 0 }
+        bucket.weight += weight
+        bucket.red += r * weight
+        bucket.green += g * weight
+        bucket.blue += b * weight
+        buckets.set(key, bucket)
       }
-      if (!count) throw new Error('封面没有可用的主色')
-      const accent = `rgb(${Math.round(red / count)}, ${Math.round(green / count)}, ${Math.round(blue / count)})`
-      return { success: true, data: { accent, glow: accent.replace('rgb(', 'rgba(').replace(')', ', .3)') } }
+      let best: { weight: number; red: number; green: number; blue: number } | null = null
+      for (const bucket of buckets.values()) {
+        if (!best || bucket.weight > best.weight) best = bucket
+      }
+      if (!best || best.weight <= 0) throw new Error('封面没有可用的主色')
+      const baseHsl = rgbToHsl(best.red / best.weight, best.green / best.weight, best.blue / best.weight)
+      const accentHsl = {
+        h: baseHsl.h,
+        s: Math.min(0.72, Math.max(0.46, baseHsl.s)),
+        l: Math.min(0.56, Math.max(0.44, baseHsl.l))
+      }
+      const [ar, ag, ab] = hslToRgb(accentHsl.h, accentHsl.s, accentHsl.l)
+      const accent = `rgb(${ar}, ${ag}, ${ab})`
+      return { success: true, data: { accent, glow: `rgba(${ar}, ${ag}, ${ab}, 0.26)` } }
     } catch (error: any) {
       return { success: false, error: error.message }
     }

@@ -11,6 +11,20 @@
       </header>
 
       <main class="login-body">
+        <nav class="login-platform-switch" aria-label="切换音乐平台">
+          <button
+            v-for="item in loginPlatforms"
+            :key="item.key"
+            type="button"
+            class="login-platform-option"
+            :class="{ active: props.platform === item.key }"
+            :aria-pressed="props.platform === item.key"
+            @click="item.key !== props.platform && emit('switch-platform', item.key)"
+          >
+            <img :src="item.logo" alt="" />
+            <span>{{ item.name }}</span>
+          </button>
+        </nav>
         <div class="login-hero">
           <img class="hero-watermark" :src="brandLogo" alt="" aria-hidden="true" />
           <span class="login-aurora" aria-hidden="true"></span>
@@ -98,21 +112,34 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertCircle, ArrowRight, Check, Disc3, ExternalLink, LogOut, QrCode, RefreshCw, ScanLine, Smartphone, X } from '@lucide/vue'
 import neteaseLogo from '../assets/platforms/netease.png'
 import sodaLogo from '../assets/platforms/soda.png'
+import qqLogo from '../assets/platforms/qq.png'
 
-const props = defineProps<{ syncing?: boolean; platform?: 'netease' | 'soda' }>()
+const props = defineProps<{ syncing?: boolean; platform?: 'netease' | 'soda' | 'qq' }>()
 
-const emit = defineEmits<{ close: []; 'logged-out': [platform: 'netease' | 'soda']; expired: [] }>()
+const emit = defineEmits<{
+  close: []
+  'logged-out': [platform: 'netease' | 'soda' | 'qq']
+  expired: []
+  'switch-platform': [platform: 'netease' | 'soda' | 'qq']
+}>()
+
+const loginPlatforms = [
+  { key: 'netease', name: '网易云音乐', logo: neteaseLogo },
+  { key: 'soda', name: '汽水音乐', logo: sodaLogo },
+  { key: 'qq', name: 'QQ 音乐', logo: qqLogo }
+] as const
 
 const isSoda = computed(() => props.platform === 'soda')
-const brandName = computed(() => isSoda.value ? '汽水音乐' : '网易云音乐')
-const brandLogo = computed(() => isSoda.value ? sodaLogo : neteaseLogo)
-const scanTitle = computed(() => isSoda.value ? '用汽水音乐App 扫码授权' : '用网易云音乐 App 扫码')
+const isQq = computed(() => props.platform === 'qq')
+const brandName = computed(() => isSoda.value ? '汽水音乐' : isQq.value ? 'QQ 音乐' : '网易云音乐')
+const brandLogo = computed(() => isSoda.value ? sodaLogo : isQq.value ? qqLogo : neteaseLogo)
+const scanTitle = computed(() => isSoda.value ? '用汽水音乐App 扫码授权' : isQq.value ? '用 QQ 音乐 App 扫码' : '用网易云音乐 App 扫码')
 const scanHint = computed(() => isSoda.value
   ? '汽水音乐通过抖音账号授权登录，请用抖音 App 扫码并确认，登录凭据会加密保存。'
-  : '二维码仅用于本机登录确认，登录凭据会加密保存。')
+  : isQq.value ? '请使用 QQ 音乐 App 扫码并确认，登录凭据会加密保存在本机。' : '二维码仅用于本机登录确认，登录凭据会加密保存。')
 const idleHint = computed(() => isSoda.value
   ? '登录后可同步你在汽水的歌单、收藏与会员音质；不登录也可以浏览推荐与试听。'
-  : '登录后同步歌单、收藏与每日推荐；不登录也可以直接搜索试听。')
+  : isQq.value ? '登录 QQ 音乐以连接账号；也可以直接搜索歌曲并播放。' : '登录后同步歌单、收藏与每日推荐；不登录也可以直接搜索试听。')
 const loggedIn = ref(false)
 const expired = ref(false)
 const loggingOut = ref(false)
@@ -224,7 +251,7 @@ async function startLogin() {
     error.value = '获取二维码超时，请检查网络后重试。'
   }, 20000)
   try {
-    const result = isSoda.value ? await window.api.sodaLoginQr() : await window.api.neteaseLoginQr()
+    const result = isSoda.value ? await window.api.sodaLoginQr() : isQq.value ? await window.api.qqLoginQr() : await window.api.neteaseLoginQr()
     if (disposed || token !== attempt) return
     if (!result.success || !result.data) throw new Error(result.error || '获取二维码失败，请检查网络后重试。')
     const image = typeof result.data === 'string' ? result.data : result.data?.qrImage || ''
@@ -254,7 +281,7 @@ async function logout() {
   attempt++
   error.value = ''
   try {
-    const logoutApi = isSoda.value ? window.api.sodaLogout : window.api.neteaseLogout
+    const logoutApi = isSoda.value ? window.api.sodaLogout : isQq.value ? window.api.qqLogout : window.api.neteaseLogout
     if (typeof logoutApi !== 'function') throw new Error('退出登录需要完全重启应用后生效')
     const result = await logoutApi()
     if (!result?.success) throw new Error(result?.error || '退出登录失败')
@@ -266,7 +293,7 @@ async function logout() {
     loginMessage.value = ''
     phase.value = 'idle'
     // 浮层可能已被关闭，但登出结果必须同步给 App，避免界面停留在旧账号
-    emit('logged-out', isSoda.value ? 'soda' : 'netease')
+    emit('logged-out', isSoda.value ? 'soda' : isQq.value ? 'qq' : 'netease')
   } catch (reason: any) {
     error.value = reason.message || '退出登录失败，请稍后重试。'
   } finally {
@@ -278,14 +305,14 @@ onMounted(async () => {
   // 轮询在主进程，浮层只负责展示状态：关掉浮层也不会丢掉手机上的确认
   // 校验请求发出后如果已经收到主进程推送的成功状态，不要再用这次旧校验结果覆盖
   let pushedSuccess = false
-  const stateListener = isSoda.value ? window.api.onSodaLoginState : window.api.onNeteaseLoginState
+  const stateListener = isSoda.value ? window.api.onSodaLoginState : isQq.value ? window.api.onQqLoginState : window.api.onNeteaseLoginState
   offLoginState = stateListener?.((state: any) => {
     if (state?.phase === 'success') pushedSuccess = true
     if (!disposed) applyLoginState(state)
   }) ?? null
   try {
     // 校验真实登录态：凭据过期时明确显示「登录已过期」，而不是笼统的未连接
-    const result = isSoda.value ? await window.api.sodaSessionInfo() : await window.api.neteaseSessionInfo()
+    const result = isSoda.value ? await window.api.sodaSessionInfo() : isQq.value ? await window.api.qqSessionInfo() : await window.api.neteaseSessionInfo()
     if (disposed || pushedSuccess) return
     loggedIn.value = Boolean(result?.data?.connected)
     expired.value = Boolean(result?.data?.expired)
@@ -299,7 +326,7 @@ onMounted(async () => {
   if (loggedIn.value || expired.value || disposed) return
   let state: any = null
   try {
-    const result = isSoda.value ? await window.api.sodaLoginState() : await window.api.neteaseLoginState()
+    const result = isSoda.value ? await window.api.sodaLoginState() : isQq.value ? { data: null } : await window.api.neteaseLoginState()
     state = result?.data || null
   } catch { /* 旧 preload 没有状态接口时直接取新码 */ }
   if (disposed) return
@@ -412,6 +439,34 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   scrollbar-width: thin;
 }
+.login-platform-switch {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 12px;
+}
+.login-platform-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(70, 55, 110, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  color: var(--text-muted);
+  font-size: 11px;
+  transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
+}
+.login-platform-option img { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
+.login-platform-option:hover { transform: translateY(-1px); background: rgba(255, 255, 255, 0.6); color: var(--text-primary); }
+.login-platform-option.active {
+  border-color: color-mix(in srgb, var(--login-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--login-accent) 9%, rgba(255, 255, 255, 0.72));
+  color: var(--text-primary);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--login-accent) 10%, transparent);
+}
+.login-platform-option:focus-visible { outline: 2px solid var(--login-accent); outline-offset: 2px; }
 .login-hero {
   position: relative;
   display: grid;
