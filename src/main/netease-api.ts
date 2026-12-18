@@ -2,7 +2,7 @@ import { app, safeStorage, webContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { Worker } from 'worker_threads'
 import { join } from 'path'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, statSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, unlinkSync, statSync } from 'fs'
 
 const packageName = '@neteasecloudmusicapienhanced/api'
 let storageRoot = ''
@@ -863,13 +863,50 @@ export async function setNeteaseLike(songId: string, like: boolean) {
 }
 
 // 听歌打卡：把真实播放秒数写进最近播放与听歌排行，网易云据此累计听歌时长/等级
-export async function scrobbleNetease(songId: string, playedSeconds: number, sourceId = '') {
+// 优先用桌面客户端 PLV/PLD 日志格式（/scrobble/v1），失败再回退旧版 weblog 打卡
+function logScrobble(message: string) {
+  // 打包版没有控制台，结果同时写入数据目录，方便直接确认是否真的上报成功
+  console.log('[网易云]', message)
+  try {
+    const file = join(resolveStorageRoot(), 'netease-scrobble.log')
+    if (existsSync(file) && statSync(file).size > 1024 * 1024) writeFileSync(file, '')
+    appendFileSync(file, `${new Date().toISOString()} ${message}\n`, 'utf8')
+  } catch {
+    // 写日志失败不影响打卡本身
+  }
+}
+
+export async function scrobbleNetease(songId: string, playedSeconds: number, sourceId = '', totalSeconds = 0, name = '', artist = '') {
   loadSession()
-  if (!sessionCookie || !songId) return false
+  if (!sessionCookie || !songId) {
+    logScrobble('跳过打卡：未登录或歌曲 id 为空')
+    return false
+  }
   const time = Math.max(1, Math.min(3600, Math.round(playedSeconds)))
-  const query = new URLSearchParams({ id: songId, time: String(time), sourceid: sourceId || songId })
-  const { body } = await requestApi(`/scrobble?${query.toString()}`, sessionCookie)
-  return Number(body?.code) === 200
+  const total = Math.max(time, Math.round(totalSeconds || 0))
+  const query = new URLSearchParams({ id: songId, time: String(time), total: String(total), sourceid: sourceId || songId })
+  if (name) query.set('name', name)
+  if (artist) query.set('artist', artist)
+  try {
+    const { body } = await requestApi(`/scrobble/v1?${query.toString()}`, sessionCookie)
+    if (Number(body?.code) === 200) {
+      logScrobble(`打卡成功（PLV/PLD）song=${songId} time=${time}s total=${total}s`)
+      return true
+    }
+    logScrobble(`打卡（PLV/PLD）未通过，回退旧接口：${String(body?.msg || body?.code || '未知原因')}`)
+  } catch (error: any) {
+    logScrobble(`打卡（PLV/PLD）请求异常，回退旧接口：${error?.message || error}`)
+  }
+  const legacyQuery = new URLSearchParams({ id: songId, time: String(time), sourceid: sourceId || songId })
+  const { body } = await requestApi(`/scrobble?${legacyQuery.toString()}`, sessionCookie)
+  // 旧接口无论内部成功与否都会把 code 固定成 200，只能看 play 日志的真实返回
+  const playCode = Number(body?.details?.play?.code)
+  if (playCode !== 200) {
+    logScrobble(`打卡失败：${JSON.stringify(body?.details || body).slice(0, 300)}`)
+    return false
+  }
+  logScrobble(`打卡成功（旧接口）song=${songId} time=${time}s`)
+  return true
 }
 
 function readLyricPayload(body: any) {
@@ -902,6 +939,105 @@ async function fetchLyrics(songId: string) {
 export async function getNeteaseLyrics(songId: string) {
   loadSession()
   return fetchLyrics(songId)
+}
+
+export interface TrackComment {
+  id: string
+  content: string
+  likedCount: number
+  time: number
+  location: string
+  nickname: string
+  avatar: string
+  replyCount: number
+}
+
+function mapComment(comment: any): TrackComment {
+  return {
+    id: String(comment?.commentId ?? comment?.id ?? ''),
+    content: String(comment?.content || ''),
+    likedCount: Number(comment?.likedCount) || 0,
+    time: Number(comment?.time) || 0,
+    // ipLocation 有时是字符串，有时是 { location, userId } 对象，直接 String() 会变成 [object Object]
+    location: typeof comment?.ipLocation === 'string'
+      ? comment.ipLocation
+      : String(comment?.ipLocation?.location || ''),
+    nickname: String(comment?.user?.nickname || ''),
+    avatar: String(comment?.user?.avatarUrl || ''),
+    replyCount: Number(comment?.replyCount ?? comment?.showFloorComment?.replyCount) || 0
+  }
+}
+
+// 列表接口不返回每条评论的回复数：逐条补一次楼层总数，才有「查看 x 条回复」入口。
+// 并发控制在 6 个，避免一次翻页同时压几十个请求。
+async function fillReplyCounts(songId: string, items: TrackComment[]) {
+  const pending: TrackComment[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (!item.id || item.replyCount || seen.has(item.id)) continue
+    seen.add(item.id)
+    pending.push(item)
+  }
+  let index = 0
+  const workers = Array.from({ length: Math.min(6, pending.length) }, async () => {
+    while (index < pending.length) {
+      const item = pending[index++]
+      try {
+        const { body: floor } = await requestApi(`/comment/floor?parentCommentId=${encodeURIComponent(item.id)}&id=${encodeURIComponent(songId)}&type=0&limit=1`, sessionCookie)
+        const count = Number(floor?.data?.totalCount ?? floor?.totalCount)
+        if (Number.isFinite(count) && count > 0) item.replyCount = count
+      } catch { /* 补不到回复数就不显示入口 */ }
+    }
+  })
+  await Promise.all(workers)
+}
+
+// 歌曲评论：第一页附带热评，热评与普通评论都会补齐回复数。
+// preview 给详情页封面卡片用：只要一条高赞评论，跳过整批楼层请求，避免进页面时干等。
+export async function getNeteaseComments(songId: string, offset = 0, limit = 30, preview = false) {
+  loadSession()
+  const { body } = await requestApi(`/comment/music?id=${encodeURIComponent(songId)}&limit=${limit}&offset=${offset}`, sessionCookie)
+  const hotMap = new Map<string, TrackComment>()
+  for (const raw of Array.isArray(body?.hotComments) ? body.hotComments : []) {
+    const item = mapComment(raw)
+    if (item.id) hotMap.set(item.id, item)
+  }
+  // /comment/music 的热评只有十几条；首屏再取一次热评接口（最多 50 条），
+  // 合并去重后按点赞数展示，避免高赞评论只出现一条。
+  if (offset === 0 && !preview) {
+    try {
+      const { body: hotBody } = await requestApi(`/comment/hot?type=0&id=${encodeURIComponent(songId)}&limit=50`, sessionCookie)
+      for (const raw of Array.isArray(hotBody?.hotComments) ? hotBody.hotComments : []) {
+        const item = mapComment(raw)
+        if (item.id && !hotMap.has(item.id)) hotMap.set(item.id, item)
+      }
+    } catch { /* 热评补取失败就沿用评论列表自带的 */ }
+  }
+  const hot = [...hotMap.values()].sort((a, b) => b.likedCount - a.likedCount)
+  const comments = (Array.isArray(body?.comments) ? body.comments : []).map(mapComment)
+  await fillReplyCounts(songId, preview ? hot.slice(0, 1) : [...hot, ...comments])
+  return {
+    total: Number(body?.total) || 0,
+    hot,
+    comments,
+    hasMore: Boolean(body?.more)
+  }
+}
+
+export async function getNeteaseCommentReplies(songId: string, parentCommentId: string, limit = 20, time = 0) {
+  loadSession()
+  // 楼层分页用 time 作为游标（第一页传 0），接口把列表放在 data 下
+  const cursor = Number(time) > 0 ? `&time=${Math.floor(Number(time))}` : ''
+  const { body } = await requestApi(`/comment/floor?parentCommentId=${encodeURIComponent(parentCommentId)}&id=${encodeURIComponent(songId)}&type=0&limit=${limit}${cursor}`, sessionCookie)
+  const data = body?.data || body || {}
+  const replies = (Array.isArray(data.comments) ? data.comments : []).map(mapComment)
+  return {
+    replies,
+    total: Number(data.totalCount) || 0,
+    hasMore: Boolean(data.hasMore),
+    // 下一页游标：优先用接口返回的 time，否则取本条最后一条回复的时间
+    time: Number(data.time) || (replies.length ? replies[replies.length - 1].time : 0)
+  }
 }
 
 // 按「歌名 + 歌手」搜索最匹配的歌曲，再取歌词

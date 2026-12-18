@@ -959,7 +959,6 @@ export async function getSodaRecommendations(limit = 60, force = false) {
   )
   const seen = new Set<string>()
   const seenNames = new Set<string>()
-  const seenCovers = new Set<string>()
   const playlists: NonNullable<ReturnType<typeof mapPlaylist>>[] = []
   let firstError: any = null
   for (const result of responses) {
@@ -975,12 +974,8 @@ export async function getSodaRecommendations(limit = 60, force = false) {
         // 同一批里常出现换了 id 的同名歌单，按名字再挡一次
         const nameKey = playlist.name.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '')
         if (!nameKey || seenNames.has(nameKey)) continue
-        // 不同歌单会复用同一张封面（官方聚合、翻唱合集），按图再挡一次，墙面才不会成对重复
-        const coverKey = playlist.cover.split('?')[0].replace(/~[^/]*$/, '')
-        if (coverKey && seenCovers.has(coverKey)) continue
         seen.add(playlist.id)
         seenNames.add(nameKey)
-        if (coverKey) seenCovers.add(coverKey)
         playlists.push(playlist)
       }
     }
@@ -1132,6 +1127,32 @@ interface SodaAudioVariant {
   quality: string
   bitrate: number
   url: string
+}
+
+interface SodaComment {
+  id: string
+  content: string
+  likedCount: number
+  time: number
+  location: string
+  nickname: string
+  avatar: string
+  replyCount: number
+}
+
+// 分享页与 PC 评论接口的字段结构一致，统一在这里转换
+function mapSodaComment(item: any): SodaComment {
+  return {
+    id: String(item?.id || ''),
+    content: String(item?.content || ''),
+    likedCount: Number(item?.count_digged) || 0,
+    // 汽水的时间戳是秒，统一转成毫秒
+    time: (Number(item?.time_created) || 0) * 1000,
+    location: String(item?.ip_label || ''),
+    nickname: String(item?.user?.nickname || ''),
+    avatar: pickUrl(item?.user?.medium_avatar_url || item?.user?.thumb_avatar_url),
+    replyCount: Number(item?.count_reply) || 0
+  }
 }
 
 interface SodaSong {
@@ -1402,4 +1423,21 @@ export async function getSodaLyrics(trackId: string) {
   const song = await fetchSodaSong(trackId)
   const clipped = formatSodaLyric(song.lyric, song.clipStart, song.clipSeconds)
   return { lyric: clipped.lyric, translation: '', yrc: clipped.yrc, ytlyric: '' }
+}
+
+// PC 端评论接口与桌面客户端同源：group_id 就是歌曲的 track_id，可按 cursor 翻页
+export async function getSodaComments(trackId: string, cursor = '0', count = 20) {
+  const body = await requestJson(`${LUNA_API}/luna/pc/comments`, {
+    headers: PC_HEADERS,
+    query: { group_id: trackId, cursor, count }
+  })
+  const comments = (Array.isArray(body?.comments) ? body.comments : []).map(mapSodaComment)
+  const hot = comments.slice().sort((a, b) => b.likedCount - a.likedCount).slice(0, 5)
+  return {
+    total: Number(body?.count) || 0,
+    hot,
+    comments,
+    hasMore: Boolean(body?.has_more),
+    cursor: String(body?.cursor || '')
+  }
 }
