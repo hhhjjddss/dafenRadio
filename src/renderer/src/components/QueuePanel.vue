@@ -21,7 +21,7 @@
         <span class="item-copy">
           <span class="item-title">
             <strong>{{ track.name }}</strong>
-            <i v-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
+            <i v-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip', qq: track.platform === 'qq' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
           </span>
           <small>{{ track.singer }}</small>
         </span>
@@ -43,7 +43,7 @@
         <small>下一首播放</small>
         <span class="item-title">
           <strong>{{ nextTrack.name }}</strong>
-          <i v-if="nextTrack.vip" class="vip-tag" :class="[nextTrack.vip, { soda: nextTrack.platform === 'soda' && nextTrack.vip === 'vip' }]">{{ nextTrack.vip === 'paid' ? '付费' : 'VIP' }}</i>
+          <i v-if="nextTrack.vip" class="vip-tag" :class="[nextTrack.vip, { soda: nextTrack.platform === 'soda' && nextTrack.vip === 'vip', qq: nextTrack.platform === 'qq' && nextTrack.vip === 'vip' }]">{{ nextTrack.vip === 'paid' ? '付费' : 'VIP' }}</i>
         </span>
         <em>{{ nextTrack.singer }}</em>
       </span>
@@ -215,6 +215,15 @@ function formatDuration(duration?: number) {
   color: #51f53c;
   font-weight: 700;
    
+}
+/* QQ 音乐会员标：浅绿底 + 白字 */
+.vip-tag.qq {
+  padding: 0 4px;
+  border: 1px solid rgba(49, 194, 124, 0.55);
+  border-radius: 4px;
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
 }
 
 .item-copy small {

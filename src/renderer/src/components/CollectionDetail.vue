@@ -12,7 +12,7 @@
     </button>
 
     <!-- 照片墙快捷操作：定位正在播放 / 切换照片墙与列表 -->
-    <div v-if="wall" class="collection-actions">
+    <div v-if="wall && !wallBlocked" class="collection-actions">
       <button
         v-if="wallView && playingCell"
         class="collection-action"
@@ -101,15 +101,15 @@
                     v-if="cell.track.img"
                     :src="neteaseThumb(cell.track.img, '300y300')"
                     alt=""
-                    loading="lazy"
-                    decoding="async"
+                    loading="eager"
+                    decoding="sync"
                     draggable="false"
                     @error="onCoverError"
                   />
                   <span v-if="isPlayingCell(cell) && playing" class="wall-eq" aria-hidden="true">
-                    <i></i><i></i><i></i><i></i><i></i><i></i>
+                    <i></i><i></i><i></i>
                   </span>
-                  <i v-if="cell.track.vip" class="vip-tag wall-vip" :class="[cell.track.vip, { soda: cell.track.platform === 'soda' && cell.track.vip === 'vip' }]">{{ cell.track.vip === 'paid' ? '付费' : 'VIP' }}</i>
+                  <i v-if="cell.track.vip" class="vip-tag wall-vip" :class="[cell.track.vip, { soda: cell.track.platform === 'soda' && cell.track.vip === 'vip', qq: cell.track.platform === 'qq' && cell.track.vip === 'vip' }]">{{ cell.track.vip === 'paid' ? '付费' : 'VIP' }}</i>
                   <i v-else-if="cell.track.unavailable" class="offline-tag wall-vip">版权受限</i>
                   <i v-else-if="cell.track.noSource" class="offline-tag wall-vip">暂无音源</i>
                   <span class="wall-tile-name">
@@ -133,7 +133,7 @@
           >
             <!-- 只有播放中才用均衡器替换序号，暂停后回到普通序号 -->
             <span v-if="isPlayingCell({ track }) && playing" class="track-eq" role="img" aria-label="正在播放">
-              <i></i><i></i><i></i><i></i><i></i><i></i>
+              <i></i><i></i><i></i>
             </span>
             <span v-else class="track-index mono">{{ String(index + 1).padStart(2, '0') }}</span>
             <span class="track-art">
@@ -151,7 +151,7 @@
                 {{ track.name }}
                 <i v-if="track.unavailable" class="offline-tag">版权受限</i>
                 <i v-else-if="track.noSource" class="offline-tag">暂无音源</i>
-                <i v-else-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
+                <i v-else-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip', qq: track.platform === 'qq' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
               </span>
               <small class="track-singer">{{ track.singer }}<template v-if="track.album"> · {{ track.album }}</template></small>
             </span>
@@ -208,6 +208,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'play-track', track: MusicInfo, index: number): void
   (e: 'toggle-play'): void
+  (e: 'notify', message: string): void
 }>()
 
 // MusicInfo.duration 由主进程换算成秒，这里直接用
@@ -243,9 +244,24 @@ let wallDraggable: Draggable | null = null
 let wallMoved = false
 
 // 照片墙视图可以在当前页面临时切回列表，不改动全局设置
+const MIN_WALL_TRACKS = 10
 const wallLocal = ref(true)
-const wallView = computed(() => Boolean(props.wall) && wallLocal.value)
+// 歌曲太少时循环铺满会变成整面重复封面，不足 10 首时强制只显示列表
+const wallBlocked = computed(() =>
+  !props.loading && !props.error && props.tracks.length > 0 && props.tracks.length < MIN_WALL_TRACKS
+)
+const wallView = computed(() => Boolean(props.wall) && wallLocal.value && !wallBlocked.value)
 watch(() => props.wall, (on) => { if (on) wallLocal.value = true })
+let smallPlaylistTipShown = false
+watch(
+  [() => props.loading, () => props.error, () => props.tracks.length, () => props.wall],
+  ([loading, error, count, wall]) => {
+    if (!wall || loading || error || count === 0 || count >= MIN_WALL_TRACKS || smallPlaylistTipShown) return
+    smallPlaylistTipShown = true
+    emit('notify', `歌曲不足 ${MIN_WALL_TRACKS} 首，仅支持列表显示`)
+  },
+  { immediate: true }
+)
 // 每次切换让图标重新挂载，刷新式地转一圈
 const spinKey = ref(0)
 // 切换后的半秒内不跑 padding 过渡，避免列表/封面墙跟着右侧留白做缓慢平移
@@ -264,10 +280,55 @@ function toggleWallView() {
 
 const wallGrid = computed(() => {
   const count = Math.max(1, props.tracks.length)
-  const cols = Math.min(12, Math.max(4, Math.ceil(wallViewport.value.w / WALL_PITCH)))
-  // rows 至少铺满视口，同时要能装下全部歌曲（不循环重复，歌曲多时画布向下加高）
-  const rows = Math.max(Math.ceil(wallViewport.value.h / WALL_PITCH), Math.ceil(count / cols), 1)
-  return { cols, rows, width: cols * WALL_PITCH, height: rows * WALL_PITCH }
+  const cols = Math.max(4, Math.ceil(wallViewport.value.w / WALL_PITCH))
+  // 行列尽量贴近歌曲数，避免多余格子从开头取歌后形成规律重复。
+  // 至少填满视口，歌曲多时画布向下加高。
+  const minCols = Math.max(4, Math.ceil(wallViewport.value.w / WALL_PITCH))
+  const minRows = Math.max(1, Math.ceil(wallViewport.value.h / WALL_PITCH))
+  let best = { cols, rows: Math.max(minRows, Math.ceil(count / cols)), score: Number.POSITIVE_INFINITY }
+  const maxCols = Math.max(minCols, Math.ceil(Math.sqrt(count * wallViewport.value.w / wallViewport.value.h)) + 2)
+  for (let candidateCols = minCols; candidateCols <= maxCols; candidateCols++) {
+    const rows = Math.max(minRows, Math.ceil(count / candidateCols))
+    const waste = candidateCols * rows - count
+    const score = waste * 4 + Math.abs(Math.log((candidateCols / rows) / (wallViewport.value.w / wallViewport.value.h)))
+    if (score < best.score) best = { cols: candidateCols, rows, score }
+  }
+  const rows = best.rows
+  return { cols: best.cols, rows, width: best.cols * WALL_PITCH, height: rows * WALL_PITCH }
+})
+
+function seededRandom(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0
+    let value = state
+    value = Math.imul(value ^ (value >>> 15), value | 1)
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function trackSeed(tracks: MusicInfo[]) {
+  const source = `${props.name}:${tracks.map(track => track.songmid).join(',')}`
+  let hash = 2166136261
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+// 种子洗牌保证同一歌单布局稳定；填充重复封面时优先选局部邻居不同的歌曲。
+const wallTrackOrder = computed(() => {
+  const tracks = props.tracks
+  if (!tracks.length) return []
+  const order = tracks.map((_, index) => index)
+  const random = seededRandom(trackSeed(tracks))
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
 })
 
 const wallCanvases = computed(() => WALL_OFFSETS.flatMap((ty, yi) =>
@@ -284,19 +345,34 @@ function wallCanvasNodes(): HTMLElement[] {
   return wallTrackEl.value ? Array.from(wallTrackEl.value.children) as HTMLElement[] : []
 }
 
-// 按列铺满整格：歌曲不够时接着循环，宁可复用封面也不留空白格子；
-// 每列再错开一个偏移，避免整列完全一样显得像复制粘贴
+// 先让每首歌各出现一次；不足以填满画布时，再从随机偏移处循环并尽量避开邻格重复。
 const wallCells = computed(() => {
   const { cols, rows } = wallGrid.value
   const tracks = props.tracks
   if (!tracks.length) return []
-  const count = tracks.length
+  const order = wallTrackOrder.value
+  const count = order.length
+  const cellCount = cols * rows
+  const start = count > cellCount ? 0 : Math.floor(seededRandom(trackSeed(tracks) ^ 0x9E3779B9)() * count)
   const cells: { key: number; index: number; track: MusicInfo | null; x: number; y: number }[] = []
+  const placed: number[] = []
   for (let col = 0; col < cols; col++) {
     for (let row = 0; row < rows; row++) {
       const i = col * rows + row
-      // 复用封面时把真实歌曲序号一起带出去，点重复的那张也能跳到正确的队列位置
-      const idx = (i + col) % count
+      let orderIndex = i < count ? i : (i + start) % count
+      if (i >= count && count > 1) {
+        let bestScore = Number.POSITIVE_INFINITY
+        for (let offset = 0; offset < count; offset++) {
+          const candidate = (orderIndex + offset) % count
+          const index = order[candidate]
+          const left = col > 0 ? placed[(col - 1) * rows + row] : -1
+          const above = row > 0 ? placed[col * rows + row - 1] : -1
+          const score = Number(index === left) + Number(index === above) + seededRandom(trackSeed(tracks) + i * 31 + candidate)() * 0.01
+          if (score < bestScore) { bestScore = score; orderIndex = candidate }
+        }
+      }
+      const idx = order[orderIndex]
+      placed.push(idx)
       cells.push({ key: i, index: idx, track: tracks[idx] ?? null, x: col * WALL_PITCH, y: row * WALL_PITCH })
     }
   }
@@ -466,12 +542,17 @@ watch(
 const FIRST_SCREEN_COVERS = 100
 const coversDone = ref(false)
 let coverToken = 0
-let coverTimer = 0
+let coverStallTimer = 0
+let coverHardTimer = 0
+// 固定 4 秒在首登无缓存时会提前揭开仍是大片空白；改为有进展就继续等，仅在卡住时兜底揭开
+const COVER_STALL_MS = 6000
+const COVER_HARD_MS = 30000
 watch(
   [() => props.tracks, () => props.loading, () => props.wall],
   ([tracks, loading]) => {
     const token = ++coverToken
-    window.clearTimeout(coverTimer)
+    window.clearTimeout(coverStallTimer)
+    window.clearTimeout(coverHardTimer)
     if (loading) { coversDone.value = false; return }
     const size = props.wall ? '300y300' : '120y120'
     const urls = [...new Set(
@@ -482,13 +563,28 @@ watch(
         .map(url => neteaseThumb(url, size))
     )]
     if (!urls.length) { coversDone.value = true; return }
-    // 个别封面卡住或 CDN 限流时不能一直挡着列表：最多等 4 秒就揭开，未完成的封面自行淡入
-    coverTimer = window.setTimeout(() => {
-      if (token === coverToken) coversDone.value = true
-    }, 4000)
-    void Promise.all(urls.map(loadCover)).then(() => {
-      window.clearTimeout(coverTimer)
-      if (token === coverToken) coversDone.value = true
+    let settled = 0
+    let revealed = false
+    const reveal = () => {
+      if (revealed || token !== coverToken) return
+      revealed = true
+      window.clearTimeout(coverStallTimer)
+      window.clearTimeout(coverHardTimer)
+      coversDone.value = true
+    }
+    const armStall = () => {
+      window.clearTimeout(coverStallTimer)
+      coverStallTimer = window.setTimeout(reveal, COVER_STALL_MS)
+    }
+    armStall()
+    coverHardTimer = window.setTimeout(reveal, COVER_HARD_MS)
+    urls.forEach(url => {
+      void loadCover(url).then(() => {
+        if (token !== coverToken) return
+        settled += 1
+        if (settled >= urls.length) reveal()
+        else if (!revealed) armStall()
+      })
     })
   },
   { immediate: true }
@@ -532,7 +628,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(minTimer)
-  window.clearTimeout(coverTimer)
+  window.clearTimeout(coverStallTimer)
+  window.clearTimeout(coverHardTimer)
   window.clearTimeout(wallResizeTimer)
   window.clearTimeout(wallToggleTimer)
   window.removeEventListener('resize', handleWallResize)
@@ -873,10 +970,7 @@ onBeforeUnmount(() => {
 /* 正在播放：封面微微浮起、accent 描边柔光，底部信息常驻 */
 .wall-tile.playing {
   z-index: 3;
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--ex-accent, #6d5df0) 85%, transparent),
-    0 12px 30px rgba(10, 8, 20, 0.42),
-    0 0 26px color-mix(in srgb, var(--ex-accent, #6d5df0) 38%, transparent);
+  box-shadow: 0 8px 24px rgba(10, 8, 20, 0.36);
 }
 .wall-tile.playing img {
   transform: scale(1.05);
@@ -895,37 +989,32 @@ onBeforeUnmount(() => {
     color-mix(in srgb, var(--ex-accent, #6d5df0) 26%, transparent)
   );
 }
-/* 封面正中的跳动均衡器，最直观的"正在播"信号 */
-/* 封面正中的跳动均衡器，只留白条本身，不垫底色 */
+/* 封面左上角的跳动均衡器，只留白条本身，不垫底色 */
 .wall-eq {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  left: 10px;
+  top: 10px;
   z-index: 4;
   display: flex;
   align-items: flex-end;
-  gap: 5px;
-  height: 48px;
+  gap: 3px;
+  height: 22px;
   padding: 0;
-  filter: drop-shadow(0 2px 8px rgba(6, 4, 12, 0.55));
+  filter: drop-shadow(0 1px 4px rgba(6, 4, 12, 0.6));
 }
 .wall-eq i {
   display: block;
-  width: 7px;
+  width: 3px;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 2px;
   background: #fff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
   transform-origin: bottom;
   animation: wall-eq-bounce 0.86s ease-in-out infinite;
 }
 .wall-eq i:nth-child(1) { animation-delay: -0.52s; }
 .wall-eq i:nth-child(2) { animation-delay: -0.26s; }
 .wall-eq i:nth-child(3) { animation-delay: -0.72s; }
-.wall-eq i:nth-child(4) { animation-delay: -0.08s; }
-.wall-eq i:nth-child(5) { animation-delay: -0.62s; }
-.wall-eq i:nth-child(6) { animation-delay: -0.38s; }
 @keyframes wall-eq-bounce {
   0%, 100% { transform: scaleY(0.24); }
   50% { transform: scaleY(1); }
@@ -1020,9 +1109,6 @@ onBeforeUnmount(() => {
 .track-eq i:nth-child(1) { animation-delay: -0.52s; }
 .track-eq i:nth-child(2) { animation-delay: -0.26s; }
 .track-eq i:nth-child(3) { animation-delay: -0.72s; }
-.track-eq i:nth-child(4) { animation-delay: -0.08s; }
-.track-eq i:nth-child(5) { animation-delay: -0.62s; }
-.track-eq i:nth-child(6) { animation-delay: -0.38s; }
 @keyframes track-eq-bounce {
   0%, 100% { transform: scaleY(0.24); }
   50% { transform: scaleY(1); }
@@ -1087,9 +1173,19 @@ onBeforeUnmount(() => {
   opacity: 0;
   transition: opacity var(--t-fast), color var(--t-fast);
 }
-.track-row:hover .track-play { opacity: 1; color: var(--ex-accent); }
+.track-row:hover .track-play { opacity: 1; color: var(--play-accent); }
 /* 正在播放的行常显暂停键，右侧也能直接看出当前放的是哪首 */
-.track-play.live { opacity: 1; color: var(--ex-accent); }
+.track-play.live {
+  opacity: 1;
+  color: var(--play-accent);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 2px 8px rgba(60, 40, 90, 0.14), inset 0 0 0 1px rgba(70, 55, 110, 0.08);
+}
+/* 暂停图标改为实心色块，避免两根细线看起来像杂线 */
+.track-play.live svg { fill: currentColor; stroke-width: 1; }
 .track-row.unavailable .track-art { filter: grayscale(1); opacity: 0.42; }
 .track-row.unavailable .track-name { color: var(--text-muted); }
 /* 汽水原创原声没有音源：整行包括文字都转黑白，点击仍给出提示 */
@@ -1128,6 +1224,16 @@ onBeforeUnmount(() => {
   color: #51f53c;
   font-weight: 700;
   
+  letter-spacing: 0.02em;
+}
+/* QQ 音乐列表会员标：浅绿底 + 白字 */
+.vip-tag.qq {
+  padding: 0 4px;
+  border: 1px solid rgba(49, 194, 124, 0.55);
+  border-radius: 4px;
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 

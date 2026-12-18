@@ -28,9 +28,14 @@
             <span class="sk-line short"></span>
           </div>
         </div>
+        <div v-else-if="!connected" class="library-empty account-empty">
+          <Unplug :size="20" :stroke-width="1.8" />
+          <strong>尚未连接音乐平台</strong>
+          <p>登录音乐平台，体验完整功能</p>
+        </div>
         <div v-else class="library-empty">
           <ListMusic :size="18" />
-          <p>{{ platform === 'soda' ? (sodaConnected ? '汽水账号里还没有可显示的歌单' : '登录汽水音乐后，你的歌单会出现在这里') : '连接账号后，你的歌单会出现在这里' }}</p>
+          <p>{{ platform === 'soda' ? '汽水账号里还没有可显示的歌单' : platform === 'qq' ? 'QQ 音乐账号里还没有可显示的歌单' : '账号里还没有可显示的歌单' }}</p>
         </div>
       </section>
     </div>
@@ -57,7 +62,12 @@
             <span class="sk-line short"></span>
           </div>
         </template>
-        <p v-if="!shelfSkeleton && !platformPlaylists.length" class="search-note">{{ platform === 'soda' ? (sodaConnected ? '汽水推荐暂时没有返回内容' : '登录汽水音乐后查看推荐') : '连接账号后查看每日推荐' }}</p>
+        <div v-if="!shelfSkeleton && !platformPlaylists.length && !connected" class="account-empty shelf-account-empty">
+          <Unplug :size="20" :stroke-width="1.8" />
+          <strong>尚未连接音乐平台</strong>
+          <p>登录音乐平台，体验完整功能</p>
+        </div>
+        <p v-else-if="!shelfSkeleton && !platformPlaylists.length" class="search-note">{{ platform === 'soda' ? '汽水推荐暂时没有返回内容' : platform === 'qq' ? 'QQ 音乐暂未提供推荐歌单' : '暂时没有每日推荐' }}</p>
       </div>
     </div>
   </section>
@@ -65,7 +75,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Heart, ListMusic, Play } from '@lucide/vue'
+import { Heart, ListMusic, Play, Unplug } from '@lucide/vue'
 import { fallbackCoverOnError, loadCover, neteaseThumb } from '../utils/cover'
 
 interface Playlist {
@@ -81,10 +91,11 @@ interface Playlist {
 
 const props = defineProps<{
   nav: string
-  platform: 'netease' | 'soda'
+  platform: 'netease' | 'soda' | 'qq'
   ownedPlaylists: Playlist[]
   platformPlaylists: Playlist[]
   fallbackCover: string
+  connected: boolean
   // 「我喜欢的音乐」优先用收藏里第一首歌的封面，和探索墙保持一致
   likedCover?: string
   sodaConnected: boolean
@@ -264,6 +275,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   text-align: center;
 }
+.account-empty { color: var(--text-muted); }
+.account-empty strong { color: var(--text-primary); font-size: 13px; font-weight: 500; }
+.account-empty p { margin: 0; color: var(--text-muted); font-size: 12px; }
+.shelf-account-empty { grid-column: 1 / -1; display: grid; justify-items: center; gap: 8px; padding: 42px 16px; text-align: center; }
 
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 14px; }
 .shelf-card {

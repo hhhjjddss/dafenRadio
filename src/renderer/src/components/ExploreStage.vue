@@ -1,8 +1,7 @@
 <template>
   <!-- 探索页：歌单按行列铺开，整块可拖动 -->
   <section class="explore-stage" ref="rootEl" :style="stageVars">
-    <div class="galaxy-viewport" ref="viewportEl" :class="{ 'sync-loading': wallLoading }">
-      <div class="galaxy-aurora" aria-hidden="true"></div>
+    <div class="galaxy-viewport" ref="viewportEl" :class="{ 'sync-loading': wallLoading, 'empty-state': isEmpty && !active && !wallLoading }">
 
       <!-- 整体缩放层（拖拽在子层进行，避免 transform 冲突） -->
       <div v-show="isWall || !wallCards.length" class="galaxy-scale" :style="{ scale: String(galaxyScale) }">
@@ -16,18 +15,6 @@
               :style="tileStyle()"
             >
             <div class="galaxy">
-            <!-- 网格线：横平竖直，落在格子边界上，不穿过封面 -->
-            <svg v-if="!isSquareWall" class="galaxy-map" :viewBox="`0 0 ${galaxyW} ${galaxyH}`" aria-hidden="true">
-              <line
-                v-for="line in MAP_LINES"
-                :key="line.key"
-                class="map-line"
-                :x1="line.x1"
-                :y1="line.y1"
-                :x2="line.x2"
-                :y2="line.y2"
-              />
-            </svg>
 
             <!-- 歌单：横平竖直一格一张，我喜欢的音乐与自建歌单占住正中央 -->
             <div
@@ -44,13 +31,13 @@
                 @click="openCard(card)"
               >
                 <span class="node-cover">
-                  <img v-if="card.item.cover" :src="wallCover(card.item.cover)" alt="" loading="lazy" decoding="async" draggable="false" @error="onCoverError" />
+                  <img v-if="card.item.cover" :src="wallCover(card.item.cover)" alt="" loading="eager" decoding="sync" draggable="false" @error="onCoverError" />
                   <span v-else-if="card.favorite || card.liked" class="cover-fallback liked-fallback"><Heart :size="30" /></span>
-                  <img v-else :src="fallbackCover" alt="" loading="lazy" decoding="async" draggable="false" />
+                  <img v-else :src="fallbackCover" alt="" loading="eager" decoding="sync" draggable="false" />
                   <span v-if="card.liked && card.item.cover" class="liked-badge" aria-hidden="true"><Heart :size="11" fill="currentColor" /></span>
                   <span v-if="card.mine" class="mine-badge mono" aria-hidden="true">MINE</span>
                   <span v-if="isPlayingCard(card) && playing" class="card-eq" aria-hidden="true">
-                    <i></i><i></i><i></i><i></i><i></i><i></i>
+                    <i></i><i></i><i></i>
                   </span>
                 </span>
               </button>
@@ -70,6 +57,7 @@
         :style="driftVars"
         :class="{
           still: !flowOn || reduceMotion,
+          'pause-row-on-hover': props.pauseWallOnHover,
           locked: !flowOn,
           dragging: driftDragging,
           'tilted-left': layoutMode === 'tilt-left',
@@ -104,13 +92,13 @@
                       @click="openCard(card)"
                     >
                       <span class="node-cover">
-                        <img v-if="card.item.cover" :src="wallCover(card.item.cover)" alt="" loading="lazy" decoding="async" draggable="false" @error="onCoverError" />
+                        <img v-if="card.item.cover" :src="wallCover(card.item.cover)" alt="" loading="eager" decoding="sync" draggable="false" @error="onCoverError" />
                         <span v-else-if="card.favorite || card.liked" class="cover-fallback liked-fallback"><Heart :size="30" /></span>
-                        <img v-else :src="fallbackCover" alt="" loading="lazy" decoding="async" draggable="false" />
+                        <img v-else :src="fallbackCover" alt="" loading="eager" decoding="sync" draggable="false" />
                         <span v-if="card.liked && card.item.cover" class="liked-badge" aria-hidden="true"><Heart :size="11" fill="currentColor" /></span>
                         <span v-if="card.mine" class="mine-badge mono" aria-hidden="true">MINE</span>
                         <span v-if="isPlayingCard(card) && playing" class="card-eq" aria-hidden="true">
-                          <i></i><i></i><i></i><i></i><i></i><i></i>
+                          <i></i><i></i><i></i>
                         </span>
                       </span>
                     </button>
@@ -141,6 +129,7 @@
         @close="collapse()"
         @play-track="playFromCollection"
         @toggle-play="emit('toggle-play')"
+        @notify="emit('notify', $event)"
       />
 
       <!-- 载入：整面骨架格盖住画布，真实封面全部解码完再一次性揭开 -->
@@ -183,8 +172,8 @@
         <span v-else class="void-link-off" role="img" aria-label="未连接音乐平台">
           <Unplug :size="16" :stroke-width="1.8" />
         </span>
-        <small v-if="connected || platformKey === 'soda'">{{ connected ? '去发现页搜一首喜欢的歌，它会留在收藏里' : '登录汽水音乐后，歌单、收藏与推荐会在这里铺开' }}</small>
-        <button v-if="!connected" class="empty-cta" @click="emit('open-platform')">{{ platformKey === 'soda' ? '登录汽水音乐' : '选择音乐平台' }}</button>
+        <small v-if="connected || platformKey === 'soda' || platformKey === 'qq'">{{ connected ? '去发现页搜一首喜欢的歌，它会留在收藏里' : platformKey === 'qq' ? '搜索 QQ 音乐歌曲并加入播放队列' : '登录汽水音乐后，歌单、收藏与推荐会在这里铺开' }}</small>
+        <button v-if="!connected" class="empty-cta" @click="emit('open-platform')">{{ platformKey === 'soda' ? '登录汽水音乐' : platformKey === 'qq' ? '连接 QQ 音乐' : '选择音乐平台' }}</button>
       </div>
 
       <!-- 排布切换：格阵 / 行云 / 左右倾斜，可切换自动流动或静止 -->
@@ -200,7 +189,6 @@
         </button>
         <transition name="dock-pop">
           <div v-if="layoutOpen" class="layout-menu" role="menu" aria-label="歌单排布">
-            <p class="layout-menu-kicker mono">ARRANGEMENT</p>
             <div class="layout-options">
               <button
                 v-for="option in LAYOUT_OPTIONS"
@@ -290,7 +278,7 @@ import sodaLogo from '../assets/platforms/soda.png'
 
 gsap.registerPlugin(Draggable, InertiaPlugin)
 
-// 空状态徽章把已接入 / 即将接入的平台标识一起摆在环上，整圈缓慢旋转
+// 未连接时让三个平台标识继续缓慢环绕。
 const PLATFORM_LOGOS = [
   { name: '网易云音乐', src: neteaseLogo },
   { name: 'QQ 音乐', src: qqLogo },
@@ -343,7 +331,9 @@ const props = defineProps<{
   connected: boolean
   // 汽水没有账号，心形收藏节点只属于网易云
   showFavorites?: boolean
-  platformKey?: 'netease' | 'soda'
+  platformKey?: 'netease' | 'soda' | 'qq'
+  initialLayout?: LayoutMode
+  pauseWallOnHover?: boolean
   loading: boolean
   // 新手引导期间即使还没歌单也把排布按钮亮出来，作为引导的落点
   guide?: boolean
@@ -368,6 +358,8 @@ const emit = defineEmits<{
   (e: 'refresh-favorites'): void
   (e: 'open-login'): void
   (e: 'auth-error', message: string): void
+  (e: 'layout-change', mode: LayoutMode): void
+  (e: 'notify', message: string): void
 }>()
 
 function onCoverError(event: Event) {
@@ -425,7 +417,7 @@ function readStored(key: string, fallback: string) {
   try { return localStorage.getItem(key) ?? fallback } catch { return fallback }
 }
 
-const storedLayout = readStored(LAYOUT_STORAGE, 'grid')
+const storedLayout = props.initialLayout || readStored(LAYOUT_STORAGE, 'grid')
 const layoutMode = ref<LayoutMode>(
   LAYOUT_OPTIONS.some(option => option.value === storedLayout) ? storedLayout as LayoutMode : 'grid'
 )
@@ -681,7 +673,19 @@ const cardPicks = computed<WallPick[]>(() => {
   const seenNames = new Set<string>()
   const seenCovers = new Set<string>()
   const nameKey = (name: string) => String(name || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase()
-  const coverKey = (url: string) => String(url || '').split('?')[0].replace(/~[^/]*$/, '')
+  // 同一张封面会换 host、换尺寸参数、带 ~ 后缀地被不同歌单复用：
+  // 只留路径+文件名比较，才能在铺墙前把「看起来一样」的卡挡掉
+  const coverKey = (url: string) => {
+    const raw = String(url || '').trim()
+    if (!raw) return ''
+    try {
+      return new URL(raw, 'https://music.126.net').pathname
+        .replace(/~[^/]*$/, '')
+        .replace(/\.\w+$/, '')
+    } catch {
+      return raw.split('?')[0].replace(/~[^/]*$/, '').replace(/\.\w+$/, '')
+    }
+  }
   const add = (item: ExplorePlaylist, tag: string, favorite = false) => {
     if (!item?.id || seen.has(item.id)) return
     // 不同来源（自建 / 推荐 / 收藏）常有同名歌单，墙面只留一个入口
@@ -694,7 +698,9 @@ const cardPicks = computed<WallPick[]>(() => {
     if (key) seenNames.add(key)
     if (cover) seenCovers.add(cover)
     const liked = isLikedPlaylistName(item.name)
-    picks.push({ key: item.id, item, favorite, liked, mine: tag === 'MINE' && !liked, tag })
+    // 各平台对红心歌单的叫法不一样（QQ 叫「我喜欢」），卡片上统一成网易云那套
+    const cardItem = liked ? { ...item, name: '我喜欢的音乐' } : item
+    picks.push({ key: item.id, item: cardItem, favorite, liked, mine: tag === 'MINE' && !liked, tag: liked ? 'FAVORITES' : tag })
   }
 
   if (props.connected && props.showFavorites !== false) {
@@ -722,8 +728,7 @@ const cardPicks = computed<WallPick[]>(() => {
   return picks
 })
 
-// 与详情页照片墙同一套铺法：格距固定 180，列数按视口宽度取，行数先铺满视口、
-// 再保证装得下全部歌单。格阵始终大于等于视口，缩放到 1，封面尺寸和详情页一致。
+// 与详情页照片墙同一套铺法：格距固定 180，列数按视口宽度取，行数保证装下全部歌单。
 const wallGrid = computed(() => {
   const count = Math.max(1, cardPicks.value.length)
   const cols = Math.min(12, Math.max(4, Math.ceil(viewportSize.value.w / WALL_GAP)))
@@ -761,13 +766,10 @@ const wallCells = computed(() => {
 const wallCards = computed<WallCard[]>(() => {
   const picks = cardPicks.value
   if (!picks.length) return []
-  // 格位仍按「由内向外」排序，让喜欢的音乐与自建歌单落在中央；
-  // 封面按格循环取，歌单不够铺满视口时继续从头补，整面墙不留空格
+  // 格位仍按「由内向外」排序，让喜欢的音乐与自建歌单落在中央；封面按格循环填满画布。
   return wallCells.value.map((cell, index) => {
-    // 每绕完一轮就把起点挪一格（同详情页按列错开）：相邻格不会是同一张封面，
-    // 重复的「我喜欢的音乐」也会落到更外圈，而不是紧贴着正中央
+    // 每绕完一轮把起点挪一格，避免重复的「我喜欢的音乐」紧挨着出现。
     const pick = picks[(index + Math.floor(index / picks.length)) % picks.length]
-    // key 不能再用歌单 id：循环补满时同一张卡会出现多次
     return { ...pick, ...cell, key: `${pick.key}-${index}` }
   })
 })
@@ -787,25 +789,45 @@ watch(cardPicks, cards => {
 const coverReady = ref(true)
 const readyCovers = new Set<string>()
 let coverReadyToken = 0
-let coverReadyTimer = 0
+let coverStallTimer = 0
+let coverHardTimer = 0
+// 首登时封面没有任何缓存，固定超时会提前揭开导致墙上仍是一片空白；
+// 改成「只要有封面完成解码就继续等」：仅在连续 6 秒毫无进展或 30 秒兜底时才揭开。
+const COVER_STALL_MS = 6000
+const COVER_HARD_MS = 30000
 watch(cardPicks, (cards) => {
   const urls = [...new Set(
     cards.map(card => wallCover(card.item.cover)).filter((url): url is string => Boolean(url))
   )]
   const pending = urls.filter(url => !readyCovers.has(url))
-  window.clearTimeout(coverReadyTimer)
+  window.clearTimeout(coverStallTimer)
+  window.clearTimeout(coverHardTimer)
   if (!pending.length) { coverReady.value = true; return }
   const token = ++coverReadyToken
   coverReady.value = false
-  // 封面加载慢时最多等 4 秒，不能让骨架一直盖住已经返回的歌单
-  coverReadyTimer = window.setTimeout(() => {
-    if (token === coverReadyToken) coverReady.value = true
-  }, 4000)
-  void Promise.all(pending.map(loadCover)).then(() => {
-    window.clearTimeout(coverReadyTimer)
-    if (token !== coverReadyToken) return
-    for (const url of pending) readyCovers.add(url)
+  let settled = 0
+  let revealed = false
+  const reveal = () => {
+    if (revealed || token !== coverReadyToken) return
+    revealed = true
+    window.clearTimeout(coverStallTimer)
+    window.clearTimeout(coverHardTimer)
     coverReady.value = true
+  }
+  const armStall = () => {
+    window.clearTimeout(coverStallTimer)
+    coverStallTimer = window.setTimeout(reveal, COVER_STALL_MS)
+  }
+  armStall()
+  coverHardTimer = window.setTimeout(reveal, COVER_HARD_MS)
+  pending.forEach(url => {
+    void loadCover(url).then(ok => {
+      if (token !== coverReadyToken) return
+      if (ok) readyCovers.add(url)
+      settled += 1
+      if (settled >= pending.length) reveal()
+      else if (!revealed) armStall()
+    })
   })
 }, { immediate: true })
 
@@ -860,28 +882,6 @@ function cardStyle(card: WallCard) {
   }
 }
 
-/* ============ 网格线 ============ */
-// 线条落在格子边界（间距的一半）上，与卡片同心，不会压到封面。
-const MAP_LINES = computed(() => {
-  const width = galaxyW.value
-  const height = galaxyH.value
-  const vertical: number[] = []
-  const horizontal: number[] = []
-  for (let x = WALL_GAP / 2; x <= width / 2; x += WALL_GAP) vertical.push(x, -x)
-  for (let y = WALL_GAP / 2; y <= height / 2; y += WALL_GAP) horizontal.push(y, -y)
-  return [
-    ...vertical.map(x => ({
-      key: `v${x}`,
-      x1: x + width / 2, y1: 0,
-      x2: x + width / 2, y2: height
-    })),
-    ...horizontal.map(y => ({
-      key: `h${y}`,
-      x1: 0, y1: y + height / 2,
-      x2: width, y2: y + height / 2
-    }))
-  ]
-})
 // 未连接时即使本地还留着收藏缓存，画布也算空：只展示连接引导。
 const isEmpty = computed(() => !wallCards.value.length)
 
@@ -934,7 +934,9 @@ async function expand(item: ExplorePlaylist) {
     // 最新专辑也挂在探索墙上，展开时要用 album 接口，否则会拿专辑 id 去查歌单
     const result = props.platformKey === 'soda'
       ? await window.api.sodaPlaylist(item.id)
-      : await window.api.neteaseCollection(item.kind === 'album' ? 'album' : 'playlist', item.id)
+      : props.platformKey === 'qq'
+        ? await window.api.qqPlaylist(item.id)
+        : await window.api.neteaseCollection(item.kind === 'album' ? 'album' : 'playlist', item.id)
     if (token !== openToken) return
     if (!result.success) throw new Error(result.error || '暂时无法打开这份歌单')
     activeTracks.value = result.data as MusicInfo[]
@@ -998,7 +1000,9 @@ async function syncLikedAccount(account: ExplorePlaylist, token: number) {
   try {
     const result = props.platformKey === 'soda'
       ? await window.api.sodaPlaylist(account.id)
-      : await window.api.neteaseCollection('playlist', account.id)
+      : props.platformKey === 'qq'
+        ? await window.api.qqPlaylist(account.id, true)
+        : await window.api.neteaseCollection('playlist', account.id)
     if (token !== openToken || active.value?.kind !== 'favorites') return
     if (!result.success) throw new Error(result.error || '暂时无法刷新我喜欢的音乐')
     likedServerTracks.value = result.data as MusicInfo[]
@@ -1124,14 +1128,12 @@ function isPlayingCard(card: { item?: ExplorePlaylist }) {
 }
 
 /* ============ 拖拽与缩放 ============ */
-// 画布为无限拖拽做了 3×3 平铺：只要一块格阵盖不满视口，边上就会露出隔壁副本的同名封面，
-// 看着就像歌单重复了一半。格阵为 60 格（画布 1800×1080），视口更高时靠下面的 raw 缩放兜住，
-// 缩放下限 1：常规视口下封面保持原始 140px，同屏 40 余张，其余拖动翻看。
+// 缩放下限为 1：常规视口下封面保持原始尺寸，其余内容可拖动查看。
 function updateScale() {
   const view = viewportEl.value?.getBoundingClientRect()
   if (!view) return
   const raw = Math.max(view.width / galaxyW.value, view.height / galaxyH.value)
-  galaxyScale.value = Math.min(1.6, Math.max(1, raw))
+  galaxyScale.value = Math.max(1, raw)
 }
 
 function updateViewportSize() {
@@ -1168,6 +1170,7 @@ function setLayout(mode: LayoutMode) {
   if (layoutMode.value !== mode) {
     layoutMode.value = mode
     try { localStorage.setItem(LAYOUT_STORAGE, mode) } catch { /* 本地存储不可用时仅本次生效 */ }
+    emit('layout-change', mode)
   }
   if (mode === 'grid') {
     void nextTick().then(() => {
@@ -1302,6 +1305,9 @@ function setupDriftDraggable() {
 watch([layoutMode, active, () => cardPicks.value.length], () => {
   void nextTick().then(setupDriftDraggable)
 })
+watch(() => props.initialLayout, mode => {
+  if (mode && mode !== layoutMode.value) setLayout(mode)
+})
 // 尺寸变化会改写封面间距与整圈行数，归位后重新建立环回参数
 watch(viewportSize, () => {
   void nextTick().then(setupDriftDraggable)
@@ -1327,7 +1333,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   openToken++
-  window.clearTimeout(coverReadyTimer)
+  window.clearTimeout(coverStallTimer)
+  window.clearTimeout(coverHardTimer)
   window.removeEventListener('resize', handleResize)
   viewportObserver?.disconnect()
   viewportObserver = null
@@ -1376,15 +1383,24 @@ defineExpose({
   overflow: hidden;
   touch-action: none;
 }
-.galaxy-aurora {
-  position: absolute;
-  inset: -14%;
-  pointer-events: none;
+.galaxy-viewport.empty-state {
   background:
-    radial-gradient(380px 300px at 50% 42%, var(--ex-glow), transparent 68%),
-    radial-gradient(280px 220px at 24% 76%, rgba(90, 116, 232, 0.16), transparent 70%),
-    radial-gradient(300px 240px at 78% 22%, rgba(224, 140, 175, 0.14), transparent 70%);
-  transition: background 1.1s ease;
+    radial-gradient(ellipse at 18% 22%, rgba(231, 176, 145, 0.3), transparent 42%),
+    radial-gradient(ellipse at 78% 24%, rgba(151, 178, 221, 0.3), transparent 44%),
+    radial-gradient(ellipse at 60% 86%, rgba(173, 151, 207, 0.25), transparent 46%),
+    linear-gradient(145deg, #f2f0f3 0%, #e9edf3 52%, #f3eceb 100%);
+}
+.galaxy-viewport.empty-state::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.28;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.32) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.32) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black, transparent 76%);
 }
 .galaxy-scale { position: absolute; inset: 0; }
 .galaxy-track {
@@ -1411,19 +1427,6 @@ defineExpose({
   contain-intrinsic-size: 1800px 1080px;
 }
 
-/* ---- 分区线：贯穿画布的 45° 细线网格 ---- */
-.galaxy-map {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  pointer-events: none;
-}
-.map-line {
-  stroke: rgba(86, 74, 120, 0.2);
-  stroke-width: 1;
-}
 /* ---- 节点通用 ---- */
 /* 不要给每个节点都加 will-change：一百多个封面各自合成一层，
    GPU 显存和每帧的图层合成都会明显变重。只有动画圆片保留图层。 */
@@ -1549,43 +1552,44 @@ defineExpose({
   pointer-events: none;
 }
 
-/* ---- 正在播放：封面正中 6 根跳动白条，与歌单详情页同一套信号 ---- */
+/* ---- 正在播放：封面左上角 6 根跳动白条，与歌单详情页同一套信号 ---- */
 .card-eq {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  left: 22px;
+  top: 22px;
   z-index: 4;
   display: flex;
   align-items: flex-end;
-  gap: 5px;
-  height: 48px;
-  filter: drop-shadow(0 2px 8px rgba(6, 4, 12, 0.55));
+  gap: 3px;
+  height: 22px;
+  filter: drop-shadow(0 1px 4px rgba(6, 4, 12, 0.6));
   pointer-events: none;
+}
+/* 方形封面贴近左上角即可；圆形封面往里收，避免被圆角裁掉 */
+.square-wall .card-eq {
+  left: 10px;
+  top: 10px;
 }
 .card-eq i {
   display: block;
-  width: 7px;
+  width: 3px;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 2px;
   background: #fff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
   transform-origin: bottom;
   animation: card-eq-bounce 0.86s ease-in-out infinite;
 }
 .card-eq i:nth-child(1) { animation-delay: -0.52s; }
 .card-eq i:nth-child(2) { animation-delay: -0.26s; }
 .card-eq i:nth-child(3) { animation-delay: -0.72s; }
-.card-eq i:nth-child(4) { animation-delay: -0.08s; }
-.card-eq i:nth-child(5) { animation-delay: -0.62s; }
-.card-eq i:nth-child(6) { animation-delay: -0.38s; }
 @keyframes card-eq-bounce {
   0%, 100% { transform: scaleY(0.24); }
   50% { transform: scaleY(1); }
 }
 /* 斜列排布下画布整体旋转，均衡器跟封面一起转回正 */
-.drift-plane.tilted-left .card-eq { transform: translate(-50%, -50%) rotate(45deg); }
-.drift-plane.tilted-right .card-eq { transform: translate(-50%, -50%) rotate(-45deg); }
+.drift-plane.tilted-left .card-eq { transform: rotate(45deg); transform-origin: 50% 50%; }
+.drift-plane.tilted-right .card-eq { transform: rotate(-45deg); transform-origin: 50% 50%; }
 
 /* ---- 载入：整面骨架格盖住画布，等真实封面全部解码后再揭开（复用 WallSkeleton 组件） ---- */
 .explore-skeleton { z-index: 15; cursor: default; }
@@ -1724,7 +1728,6 @@ defineExpose({
   .void-orbit,
   .void-orbit-item img { animation: none; }
 }
-
 .galaxy-hint {
   position: absolute;
   right: 8px;
@@ -1803,10 +1806,9 @@ defineExpose({
   animation-name: drift-marquee;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
-  will-change: transform;
 }
-/* 冻结排布时动画不再跑，顺手收回轨道的常驻图层 */
-.drift-plane.still .drift-track { will-change: auto; }
+/* 只有拖拽时才提升轨道图层，避免每一行长期占用独立 GPU 图层 */
+.drift-plane.dragging .drift-track { will-change: transform; }
 /* 相邻行反向流动，整面画布不再像一块板同向滑动 */
 .drift-track.reverse { animation-direction: reverse; }
 .drift-group {
@@ -1825,6 +1827,11 @@ defineExpose({
   border: 0;
   background: transparent;
 }
+/* 每行都有 overflow 裁剪：封面的外阴影会在行边界被切断，留下一条条灰线。
+   这里去掉外阴影，行与行之间保持纯白。 */
+.drift-plane .node-cover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
 .drift-card:hover {
   z-index: 2;
 }
@@ -1839,7 +1846,7 @@ defineExpose({
 .drift-plane.tilted-right .node-cover img,
 .drift-plane.tilted-right .cover-fallback { transform: rotate(-45deg); }
 .drift-plane.still .drift-track { animation-play-state: paused; }
-.drift-row:hover .drift-track { animation-play-state: paused; }
+.drift-plane.pause-row-on-hover .drift-row:hover .drift-track { animation-play-state: paused; }
 /* 轨道由三份相同序列组成：每次循环正好平移一份，接回时画面完全一致 */
 @keyframes drift-marquee {
   from { transform: translate3d(0, 0, 0); }
@@ -1934,7 +1941,7 @@ defineExpose({
   color: #000;
   box-shadow: 0 4px 12px rgba(70, 55, 110, 0.06);
 }
-.layout-option.active svg { color: var(--ex-accent); }
+.layout-option.active svg { color: var(--play-accent); }
 
 /* 圆形 / 方形封面：与排布分开，默认方形 */
 .shape-block {
@@ -1976,7 +1983,7 @@ defineExpose({
   box-shadow: 0 1px 4px rgba(70, 55, 110, 0.22);
   transition: transform var(--t-fast);
 }
-.flow-switch.on { background: var(--accent-live, var(--amber)); }
+.flow-switch.on { background: var(--play-accent); }
 .flow-switch.on i { transform: translateX(14px); }
 
 .dock-pop-enter-active,

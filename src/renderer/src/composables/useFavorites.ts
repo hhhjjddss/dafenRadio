@@ -25,7 +25,7 @@ function pruneChanges(now: number) {
 }
 
 export function useFavorites() {
-  const isFavorite = (songmid: string, platform: 'netease' | 'soda' = 'netease') => {
+  const isFavorite = (songmid: string, platform: 'netease' | 'soda' | 'qq' = 'netease') => {
     return favorites.value.some(t => t.songmid === songmid && platformOf(t) === platform)
   }
 
@@ -56,7 +56,7 @@ export function useFavorites() {
   // 顺序以账号歌单为准（我喜欢的音乐最新收藏在最前），在别的设备上换了第一首，
   // 客户端返回主页时封面也要跟着换；本机刚点亮、服务端列表还没排到前面的曲目，
   // 在 20 秒宽限期内先钉在最前面，避免刚点亮就被后台刷新挤回去
-  const replaceFavorites = (tracks: MusicInfo[], platform: 'netease' | 'soda' = 'netease') => {
+  const replaceFavorites = (tracks: MusicInfo[], platform: 'netease' | 'soda' | 'qq' = 'netease') => {
     const now = Date.now()
     pruneChanges(now)
     const current = favorites.value
@@ -79,7 +79,7 @@ export function useFavorites() {
     ]
   }
 
-  const removeFavorite = (songmid: string, platform: 'netease' | 'soda' = 'netease') => {
+  const removeFavorite = (songmid: string, platform: 'netease' | 'soda' | 'qq' = 'netease') => {
     if (isFavorite(songmid, platform)) {
       const key = `${platform}:${songmid}`
       recentlyAdded.delete(key)
@@ -88,7 +88,7 @@ export function useFavorites() {
     }
   }
 
-  const favoritesFor = (platform: 'netease' | 'soda') =>
+  const favoritesFor = (platform: 'netease' | 'soda' | 'qq') =>
     favorites.value.filter(t => platformOf(t) === platform)
 
   return {

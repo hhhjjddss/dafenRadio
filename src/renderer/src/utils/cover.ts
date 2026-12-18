@@ -48,6 +48,8 @@ const LOAD_CONCURRENCY = 6
 let activeLoads = 0
 const loadWaiting: (() => void)[] = []
 const loadedCovers = new Set<string>()
+// 同一张封面可能被多次触发预取（数据分批到达、重复平铺），复用进行中的请求避免重复下载
+const pendingCovers = new Map<string, Promise<boolean>>()
 
 function acquireLoadSlot(): Promise<void> {
   return new Promise(resolve => {
@@ -66,10 +68,12 @@ function releaseLoadSlot() {
   if (next) next()
 }
 
-export function loadCover(url: string) {
+export function loadCover(url: string): Promise<boolean> {
   // 同一张封面解码过一次就不再重复下载解码（照片墙/列表来回切换时最明显）
-  if (loadedCovers.has(url)) return Promise.resolve()
-  return new Promise<void>(resolve => {
+  if (loadedCovers.has(url)) return Promise.resolve(true)
+  const pending = pendingCovers.get(url)
+  if (pending) return pending
+  const task = new Promise<boolean>(resolve => {
     let settled = false
     let timer = 0
     const image = new Image()
@@ -79,8 +83,10 @@ export function loadCover(url: string) {
       settled = true
       clearTimeout(timer)
       releaseLoadSlot()
-      if (image.complete && image.naturalWidth > 0) loadedCovers.add(url)
-      resolve()
+      const ok = image.complete && image.naturalWidth > 0
+      if (ok) loadedCovers.add(url)
+      pendingCovers.delete(url)
+      resolve(ok)
     }
 
     void acquireLoadSlot().then(() => {
@@ -92,4 +98,6 @@ export function loadCover(url: string) {
       timer = window.setTimeout(finish, 12000)
     })
   })
+  pendingCovers.set(url, task)
+  return task
 }

@@ -28,8 +28,8 @@ const state = reactive<PlayerState>({
 })
 const playMode = ref<PlayMode>('sequence')
 // 音质偏好由歌词页的音质菜单写入，取播放地址时随平台一起传给主进程
-export type QualityPlatform = 'netease' | 'soda'
-const qualityPrefs: Record<QualityPlatform, string> = { netease: 'exhigh', soda: 'highest' }
+export type QualityPlatform = 'netease' | 'soda' | 'qq'
+const qualityPrefs: Record<QualityPlatform, string> = { netease: 'exhigh', soda: 'highest', qq: '320' }
 const spectrum = new Uint8Array(64)
 const audio = new Audio()
 audio.preload = 'none'
@@ -39,18 +39,37 @@ const SCROBBLE_MIN_SECONDS = 30
 let listenedSeconds = 0
 let lastAudioPosition = 0
 let scrobbleSent = false
+let scrobbleRetryAt = 0
 
 function resetListening() {
   listenedSeconds = 0
   lastAudioPosition = audio.currentTime || 0
   scrobbleSent = false
+  scrobbleRetryAt = 0
 }
 
 function sendScrobble(playedSeconds: number) {
   const track = state.currentTrack
-  if (scrobbleSent || !track || track.platform === 'soda') return
+  if (scrobbleSent || !track || track.platform === 'soda' || track.platform === 'qq') return
+  // 上报失败后 1 分钟内不再重发，避免每次 timeupdate 都打接口
+  if (Date.now() < scrobbleRetryAt) return
   scrobbleSent = true
-  void window.api.neteaseScrobble?.(track.songmid, playedSeconds)
+  const pending = window.api.neteaseScrobble?.(track.songmid, playedSeconds, '', state.duration, track.name, track.singer)
+  if (!pending) {
+    console.warn('[网易云打卡] 接口不可用，未上报')
+    return
+  }
+  console.log('[网易云打卡] 提交', { songId: track.songmid, name: track.name, playedSeconds, total: state.duration })
+  void pending.then((result: { success?: boolean; data?: boolean; error?: string }) => {
+    console.log('[网易云打卡] 结果', result)
+    if (result?.success && result.data) return
+    scrobbleSent = false
+    scrobbleRetryAt = Date.now() + 60000
+  }).catch((error: any) => {
+    console.warn('[网易云打卡] 异常', error?.message || error)
+    scrobbleSent = false
+    scrobbleRetryAt = Date.now() + 60000
+  })
 }
 
 function trackListening() {
@@ -188,7 +207,7 @@ export function usePlayer() {
     recoveryAttempted = false
     state.isLoading = true
     try {
-      const platform = track.platform === 'soda' ? 'soda' : 'netease'
+      const platform = track.platform === 'soda' ? 'soda' : track.platform === 'qq' ? 'qq' : 'netease'
       type PlaySource = { url: string; trialSeconds?: number }
       const fetchSource = async (force: boolean): Promise<PlaySource | null> => {
         const result = await window.api.playerPlay(track.songmid, platform, qualityPrefs[platform], force)
@@ -285,7 +304,7 @@ export function usePlayer() {
     setQualityPreference(platform, value)
     const track = state.currentTrack
     if (!track || !state.audioUrl) return null
-    if ((track.platform === 'soda' ? 'soda' : 'netease') !== platform) return null
+    if ((track.platform === 'soda' ? 'soda' : track.platform === 'qq' ? 'qq' : 'netease') !== platform) return null
 
     const requestId = ++playRequestId
     recoveryAttempted = false
