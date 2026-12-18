@@ -6,6 +6,7 @@ out/
 dist/
 dafenRadio/
 release/
+release-*/
 .tmp-build/
 *.asar
 
@@ -16,8 +17,12 @@ netease-cache/
 data/
 
 # 登录会话凭据 / 退出标记
-*-session.bin
+*.bin
 *-session.logged-out
+.auth-state/
+
+# 临时预览产物
+.trae-html-share-packages/
 
 # TypeScript 增量编译缓存
 *.tsbuildinfo
