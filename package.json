@@ -1,6 +1,6 @@
 {
   "name": "dafen-radio",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "description": "DaFen Radio",
   "main": "./out/main/index.js",
   "author": "DaFen",

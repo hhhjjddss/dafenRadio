@@ -16,10 +16,15 @@
   --bg-hover: rgba(78, 62, 112, 0.08);
   --bg-active: rgba(78, 62, 112, 0.13);
 
-  /* === 平台强调色：默认网易云红，data-platform="soda" 时切为汽水绿 === */
+/* === 网易云红、汽水绿、QQ 音乐绿 === */
   --platform-accent: #cf2e3f;
   --platform-accent-deep: #a82132;
   --platform-accent-bright: #e05263;
+
+  /* === 播放按钮固定配色：不随平台切换，统一用这组鲜亮珊瑚红 === */
+  --play-accent: #ff4d5e;
+  --play-accent-deep: #e63a4b;
+  --play-glow: transparent;
 
   --amber: var(--platform-accent);
   --amber-dim: var(--platform-accent-deep);
@@ -107,6 +112,12 @@
   --platform-accent: #12a05a;
   --platform-accent-deep: #0c7d46;
   --platform-accent-bright: #17b26a;
+}
+
+:root[data-platform='qq'] {
+  --platform-accent: #3fd692;
+  --platform-accent-deep: #27b97a;
+  --platform-accent-bright: #7be8b8;
 }
 
 *, *::before, *::after {

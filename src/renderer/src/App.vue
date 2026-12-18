@@ -1,6 +1,6 @@
 <template>
   <div class="app-shell" :class="{ 'explore-full': activeNav === 'explore', 'detail-open': detailOpen, 'float-top': floatTop }" :style="themeVars">
-    <SplashScreen v-if="showSplash" :duration-ms="3600" @complete="showSplash = false" />
+    <SplashScreen v-if="showSplash" :variant="bootAnimation" @complete="showSplash = false" />
 
     <WindowBar
       :hidden="windowBarHidden"
@@ -22,6 +22,7 @@
           :active-platform="activePlatform"
           :connected="connected"
           :soda-connected="sodaConnected"
+          :qq-connected="qqConnected"
           :account="activeProfile"
           :account-connected="activeConnected"
           :account-tip="accountTip"
@@ -71,6 +72,8 @@
                   :connected="exploreConnected"
                   :show-favorites="activePlatform === 'netease'"
                   :platform-key="activePlatform"
+                  :initial-layout="exploreLayout"
+                  :pause-wall-on-hover="pauseWallOnHover"
                   :loading="exploreLoading"
                   :guide="showOnboarding"
                   :queue-open="queuePeek"
@@ -81,12 +84,14 @@
                   @play-track="playExploreTrack"
                   @toggle-play="togglePlay"
                   @accent="handleExploreAccent"
+                  @layout-change="setExploreLayout"
                   @open-platform="handleExploreConnect"
                   @open-login="openLogin(activePlatform)"
                   @auth-error="handleAuthError(activePlatform, $event)"
                   @collection-open="handleCollectionOpen"
                   @collection-close="closeExploreDetail"
                   @refresh-favorites="refreshActiveFavorites"
+                  @notify="notify"
                 />
 
                 <!-- 我的音乐 / 歌单：全部原页显示，歌单详情用与探索页同一块展开层 -->
@@ -97,6 +102,7 @@
                   :owned-playlists="ownedPlaylists"
                   :platform-playlists="platformPlaylists"
                   :fallback-cover="fallbackCover"
+                  :connected="activeConnected"
                   :liked-cover="activeLikedCover"
                   :soda-connected="sodaConnected"
                   :loading="exploreLoading"
@@ -126,6 +132,7 @@
               @close="closeCollection"
               @play-track="playCollectionTrack"
               @toggle-play="togglePlay"
+              @notify="notify"
             />
 
             <MiniPlayer
@@ -190,7 +197,17 @@
         :mode="playMode"
         :mode-title="modeTitle"
         :platform="currentTrackPlatform"
-        :quality="currentTrackPlatform === 'soda' ? sodaQuality : neteaseQuality"
+        :quality="currentTrackPlatform === 'soda' ? sodaQuality : currentTrackPlatform === 'qq' ? '320' : neteaseQuality"
+        :square-cover="squareCover"
+        :lyric-rain="lyricRain"
+        :immersive="lyricImmersive"
+        :hot-comments="commentHot"
+        :comments-loading="commentLoading"
+        :track-key="`${currentTrackPlatform}:${playerState.currentTrack?.songmid || ''}`"
+        @need-comments="loadCommentHot"
+        @toggle-immersive="setLyricImmersive(!lyricImmersive)"
+        @open-comments="openComments"
+        @notify="notify"
         @close="closeLyrics"
         @toggle-lyric-bar="toggleLyricBar"
         @toggle-fullscreen="toggleFullscreen"
@@ -206,9 +223,24 @@
       />
     </transition>
 
+    <!-- 歌曲评论：从封面高赞评论展开 -->
+    <transition name="comments-slide">
+      <CommentsSheet
+        v-if="showComments && playerState.currentTrack"
+        :key="`${currentTrackPlatform}:${playerState.currentTrack.songmid}`"
+        :platform="currentTrackPlatform"
+        :song-id="playerState.currentTrack.songmid"
+        :qq-song-id="playerState.currentTrack.qqSongId"
+        :initial-comment="commentTarget"
+        @close="closeComments"
+        @notify="notify"
+      />
+    </transition>
+
     <!-- 全局搜索：主界面中央的轻量搜索框 -->
     <SearchOverlay
       :open="searchOpen"
+      :connected="activeConnected"
       :platform="activePlatform"
       :keyword="keyword"
       :results="searchResults"
@@ -225,6 +257,7 @@
       @play-track="playSearchTrack"
       @play-all="playSearchResults"
       @open-playlist="openSodaSearchPlaylist"
+      @open-login="openLogin(activePlatform)"
     />
 
     <Settings
@@ -234,21 +267,34 @@
       :always-on-top="alwaysOnTop"
       :auto-play="autoPlayRecommended"
       :power-save="powerSave"
+      :square-cover="squareCover"
+      :lyric-rain="lyricRain"
+      :lyric-immersive="lyricImmersive"
+      :explore-layout="exploreLayout"
+      :pause-wall-on-hover="pauseWallOnHover"
+      :boot-animation="bootAnimation"
       @close="showSettings = false"
       @update:cover-palette="setCoverPalette"
       @update:collection-wall="setCollectionWall"
       @update:always-on-top="toggleAlwaysOnTop"
       @update:auto-play="setAutoPlayRecommended"
       @update:power-save="setPowerSave"
+      @update:square-cover="setSquareCover"
+      @update:lyric-rain="setLyricRain"
+      @update:lyric-immersive="setLyricImmersive"
+      @update:explore-layout="setExploreLayout"
+      @update:pause-wall-on-hover="setPauseWallOnHover"
+      @update:boot-animation="setBootAnimation"
     />
     <PlatformLogin
       v-if="showLogin"
       :key="loginPlatform"
       :platform="loginPlatform"
-      :syncing="loginPlatform === 'soda' ? sodaSyncing : sessionSyncing"
+      :syncing="loginPlatform === 'soda' ? sodaSyncing : loginPlatform === 'qq' ? false : sessionSyncing"
       @close="showLogin = false"
       @logged-out="handleLoggedOut"
       @expired="markPlatformAuthInvalid(loginPlatform, true)"
+      @switch-platform="openLogin($event)"
     />
     <transition name="welcome">
       <div v-if="showLoginSuccess" class="login-success" role="status" aria-live="polite" @click="dismissLoginSuccess">
@@ -299,6 +345,7 @@ import WindowBar from './components/WindowBar.vue'
 import TopBar from './components/TopBar.vue'
 import LibraryPage from './components/LibraryPage.vue'
 import LyricsRoom from './components/LyricsRoom.vue'
+import CommentsSheet from './components/CommentsSheet.vue'
 import SearchOverlay from './components/SearchOverlay.vue'
 // 设置、登录、引导只在需要时打开：拆成异步块，首屏不为它们付出解析成本
 const loadSettings = () => import('./components/Settings.vue')
@@ -314,13 +361,23 @@ import { usePlaylist } from './composables/usePlaylist'
 import { parseLrc, parseYrc } from './utils/lyrics'
 import { FALLBACK_COVER, neteaseThumb } from './utils/cover'
 import { isLikedPlaylistName, mergeLikedTracks } from './utils/liked'
-import { NETEASE_QUALITY_OPTIONS, NETEASE_QUALITY_STORAGE, SODA_QUALITY_OPTIONS, SODA_QUALITY_STORAGE, meetsVip, qualityLabel, readStoredQuality, vipBadge, type NeteaseQuality, type SodaQuality } from './utils/quality'
+import { NETEASE_QUALITY_OPTIONS, NETEASE_QUALITY_STORAGE, QQ_QUALITY_OPTIONS, SODA_QUALITY_OPTIONS, SODA_QUALITY_STORAGE, meetsVip, qualityLabel, readStoredQuality, vipBadge, type NeteaseQuality, type SodaQuality } from './utils/quality'
 import { AlertCircle, Check, Heart, Music2 } from '@lucide/vue'
 
 interface Album { id: string; name: string; artist: string; cover: string; kind: 'album' }
 interface Playlist { id: string; name: string; cover: string; count?: number; trackCount?: number; creator?: string; specialType?: number; kind: 'mine' | 'platform' }
 interface KaraokeWord { time: number; duration: number; text: string }
 interface LyricLine { time: number; text: string; translation: string; words: KaraokeWord[] }
+interface TrackComment {
+  id: string
+  content: string
+  likedCount: number
+  time: number
+  location: string
+  nickname: string
+  avatar: string
+  replyCount: number
+}
 
 const fallbackCover = FALLBACK_COVER
 const appWindow = window
@@ -339,7 +396,7 @@ const { favoritesFor, isFavorite, toggleFavorite, replaceFavorites } = useFavori
 const { setPlayQueue, commitIndex, getCurrentInfo, peekNextTrack, peekPrevTrack } = usePlaylist()
 
 // 当前歌曲所属平台决定歌词页展示哪一套音质档位
-const currentTrackPlatform = computed<PlatformKey>(() => playerState.currentTrack?.platform === 'soda' ? 'soda' : 'netease')
+const currentTrackPlatform = computed<PlatformKey>(() => playerState.currentTrack?.platform === 'soda' ? 'soda' : playerState.currentTrack?.platform === 'qq' ? 'qq' : 'netease')
 
 const albums = ref<Album[]>([])
 const playlists = ref<Playlist[]>([])
@@ -352,6 +409,7 @@ interface AccountProfile {
   name: string
   avatar: string
   level: number
+  levelLabel?: string
   vip: AccountVip
   // 会员字段是否真的拿到了；拿不到时不能把账号当成普通用户去拦音质
   vipKnown: boolean
@@ -359,24 +417,30 @@ interface AccountProfile {
 const emptyProfile = (): AccountProfile => ({ name: '', avatar: '', level: 0, vip: '', vipKnown: false })
 // 汽水账号：共用登录凭据，登录后展示个人歌单
 const sodaMinePlaylists = ref<Playlist[]>([])
+const qqMinePlaylists = ref<Playlist[]>([])
+const qqRecommendPlaylists = ref<Playlist[]>([])
 const sodaProfile = ref<AccountProfile>(emptyProfile())
+const qqProfile = ref<AccountProfile>(emptyProfile())
 const sodaConnected = ref(false)
 const sodaSyncing = ref(false)
 // 汽水的过期与同步失败要和网易云一样能停留在界面上，而不是只弹一次提示
 const sodaExpired = ref(false)
 const sodaLibraryError = ref('')
-type PlatformKey = 'netease' | 'soda'
-// 不同平台不同强调色：网易云默认红，汽水绿
+const qqConnected = ref(false)
+const qqExpired = ref(false)
+type PlatformKey = 'netease' | 'soda' | 'qq'
+// 不同平台使用各自的品牌色
 const PLATFORM_PALETTES: Record<PlatformKey, { accent: string; glow: string }> = {
   netease: { accent: '#cf2e3f', glow: 'rgba(207, 46, 63, 0.25)' },
-  soda: { accent: '#12a05a', glow: 'rgba(18, 160, 90, 0.25)' }
+  soda: { accent: '#12a05a', glow: 'rgba(18, 160, 90, 0.25)' },
+  qq: { accent: '#3fd692', glow: 'rgba(63, 214, 146, 0.25)' }
 }
 // 平台切换后整站数据跟着换；汽水的推荐只对登录账号开放
 // 主进程保存的选择优先：localStorage 按端口分域，开发时切端口会丢
 const bootPlatform: PlatformKey =
-  window.api.initialPlatform === 'soda' || window.api.initialPlatform === 'netease'
+  window.api.initialPlatform === 'soda' || window.api.initialPlatform === 'netease' || window.api.initialPlatform === 'qq'
     ? window.api.initialPlatform
-    : localStorage.getItem('dafen.platform') === 'soda' ? 'soda' : 'netease'
+    : localStorage.getItem('dafen.platform') === 'soda' ? 'soda' : localStorage.getItem('dafen.platform') === 'qq' ? 'qq' : 'netease'
 const activePlatform = ref<PlatformKey>(bootPlatform)
 const defaultPalette = () => PLATFORM_PALETTES[activePlatform.value]
 const palette = ref({ ...defaultPalette() })
@@ -410,8 +474,29 @@ const collectionWall = ref(localStorage.getItem('dafen:collection-wall') !== '0'
 const alwaysOnTop = ref(localStorage.getItem('dafen:always-on-top') === '1')
 // 启动后自动进入心动模式/平台推荐流；默认开启，可在设置里关掉
 const autoPlayRecommended = ref(localStorage.getItem('dafen:auto-play-recommend') !== '0')
-// 节能模式：窗口失去焦点时冻结常驻动画，默认开启（保持原有省电行为）
-const powerSave = ref(localStorage.getItem('dafen:power-save') !== '0')
+// 节能模式：窗口失去焦点时冻结常驻动画，默认关闭
+const powerSave = ref(localStorage.getItem('dafen:power-save') === '1')
+// 歌词页封面：默认圆形旋转，开启后改为方形静态展示
+const squareCover = ref(localStorage.getItem('dafen:square-cover') === '1')
+// 歌词页沉浸：隐藏封面与播放控制，只留居中的歌词，默认关闭
+const lyricImmersive = ref(localStorage.getItem('dafen:lyric-immersive') === '1')
+// 歌词页雨效：评论卡片水珠与下雨效果，默认关闭
+const lyricRain = ref(localStorage.getItem('dafen:lyric-rain') === '1')
+type ExploreLayoutMode = 'grid' | 'rows' | 'tilt-left' | 'tilt-right'
+const EXPLORE_LAYOUT_KEY = 'dafen.explore.layout'
+const storedExploreLayout = localStorage.getItem(EXPLORE_LAYOUT_KEY)
+const exploreLayout = ref<ExploreLayoutMode>(
+  storedExploreLayout === 'rows' || storedExploreLayout === 'tilt-left' || storedExploreLayout === 'tilt-right'
+    ? storedExploreLayout
+    : 'grid'
+)
+const pauseWallOnHover = ref(localStorage.getItem('dafen.explore.pause-hover') === '1')
+type BootAnimation = 'particle' | 'blinds' | 'light'
+const BOOT_ANIMATION_KEY = 'dafen:boot-animation'
+const storedBootAnimation = localStorage.getItem(BOOT_ANIMATION_KEY)
+const bootAnimation = ref<BootAnimation>(
+  storedBootAnimation === 'blinds' || storedBootAnimation === 'light' ? storedBootAnimation : 'particle'
+)
 // 音质偏好：默认保持原有取流档位（网易云极高、汽水最高）
 const neteaseQuality = ref(readStoredQuality(NETEASE_QUALITY_STORAGE, NETEASE_QUALITY_OPTIONS, 'exhigh'))
 const sodaQuality = ref(readStoredQuality(SODA_QUALITY_STORAGE, SODA_QUALITY_OPTIONS, 'highest'))
@@ -431,7 +516,14 @@ const searched = ref(false)
 const submittedKeyword = ref('')
 const sodaSearchResults = ref<Playlist[]>([])
 const sodaSearching = ref(false)
+const qqSearching = ref(false)
+let qqSearchRequestId = 0
 const lyricLines = ref<LyricLine[]>([])
+// 封面位展示的高赞评论；切换歌曲时整组换掉
+const commentHot = ref<TrackComment[]>([])
+const commentLoading = ref(false)
+const showComments = ref(false)
+const commentTarget = ref<TrackComment | null>(null)
 const collectionDetail = ref<{ id: string; name: string; cover: string } | null>(null)
 // 当前播放的歌曲是从哪个歌单点开的：探索页格阵据此在对应歌单封面上标「正在播放」
 const playSourceId = ref('')
@@ -476,34 +568,30 @@ const likedPlaylist = computed(() => playlists.value.find(item =>
 ) || null)
 const ownedPlaylists = computed(() => activePlatform.value === 'soda'
   ? sodaMinePlaylists.value
-  : playlists.value.filter(item => item.kind === 'mine'))
+  : activePlatform.value === 'qq' ? qqMinePlaylists.value : playlists.value.filter(item => item.kind === 'mine'))
 // 探索画布上由心形节点承载红心歌单，避免同一份数据出现两个入口
 const explorePlaylists = computed(() => ownedPlaylists.value.filter(item => item !== likedPlaylist.value))
 // 专辑只有网易云有数据源，汽水页不能借到这批：否则两边的探索墙会互相串内容
-const exploreAlbums = computed(() => activePlatform.value === 'soda' ? [] : albums.value)
+const exploreAlbums = computed(() => activePlatform.value === 'netease' ? albums.value : [])
 const platformPlaylists = computed(() => {
-  if (activePlatform.value !== 'soda') return recommendations.value
-  // 汽水推荐偶尔会把自己收藏过的歌单再推一遍，别再上墙占格子
-  const coverKey = (url: string) => String(url || '').split('?')[0].replace(/~[^/]*$/, '')
+  if (activePlatform.value === 'netease') return recommendations.value
+  if (activePlatform.value === 'qq') {
+    // 推荐里偶尔会混进自己已收藏的歌单，别再上墙占格子
+    const ownedIds = new Set(qqMinePlaylists.value.map(item => item.id))
+    const ownedNames = new Set(qqMinePlaylists.value.map(item => normalizeLyricText(item.name)))
+    return qqRecommendPlaylists.value.filter(item => !ownedIds.has(item.id) && !ownedNames.has(normalizeLyricText(item.name)))
+  }
+  // 汽水推荐偶尔会把自己收藏过的歌单再推一遍；封面重复不影响推荐列表数量。
   const ownedIds = new Set(sodaMinePlaylists.value.map(item => item.id))
   const ownedNames = new Set(sodaMinePlaylists.value.map(item => normalizeLyricText(item.name)))
-  const ownedCovers = new Set(sodaMinePlaylists.value.map(item => coverKey(item.cover)).filter(Boolean))
-  const seenCovers = new Set<string>()
-  const result: Playlist[] = []
-  for (const item of sodaPlaylists.value) {
+  return sodaPlaylists.value.filter(item => {
     const nameKey = normalizeLyricText(item.name)
-    if (ownedIds.has(item.id) || (nameKey && ownedNames.has(nameKey))) continue
-    // 不同歌单复用同一张封面时只留第一个，墙面相邻格才不会成对重复
-    const cover = coverKey(item.cover)
-    if (cover && (ownedCovers.has(cover) || seenCovers.has(cover))) continue
-    if (cover) seenCovers.add(cover)
-    result.push(item)
-  }
-  return result
+    return !ownedIds.has(item.id) && (!nameKey || !ownedNames.has(nameKey))
+  })
 })
 // 当前平台自己的账号状态：两个平台各自独立登录
-const activeProfile = computed(() => activePlatform.value === 'soda' ? sodaProfile.value : profile.value)
-const activeConnected = computed(() => activePlatform.value === 'soda' ? sodaConnected.value : connected.value)
+const activeProfile = computed(() => activePlatform.value === 'soda' ? sodaProfile.value : activePlatform.value === 'qq' ? (qqProfile.value) : profile.value)
+const activeConnected = computed(() => activePlatform.value === 'soda' ? sodaConnected.value : activePlatform.value === 'qq' ? qqConnected.value : connected.value)
 // 汽水没有成长等级，账号区用「暂无等级」占位，悬停时说明原因
 const accountTip = computed(() => {
   const current = activeProfile.value
@@ -511,12 +599,12 @@ const accountTip = computed(() => {
   if (!activeConnected.value) return name
   if (!current.name) return '账号资料尚未同步完成'
   if (current.level) return name
-  return `${name} · ${activePlatform.value === 'soda' ? '汽水音乐暂不提供等级' : '暂未获取到等级'}`
+  return `${name} · ${activePlatform.value === 'soda' ? '汽水音乐暂不提供等级' : activePlatform.value === 'qq' ? 'QQ 音乐' : '暂未获取到等级'}`
 })
-const loginProfileName = computed(() => loginPlatform.value === 'soda' ? sodaProfile.value.name : profile.value.name)
-const exploreConnected = computed(() => activePlatform.value === 'soda' ? sodaConnected.value : connected.value)
+const loginProfileName = computed(() => loginPlatform.value === 'soda' ? sodaProfile.value.name : loginPlatform.value === 'qq' ? qqProfile.value.name : profile.value.name)
+const exploreConnected = computed(() => activePlatform.value === 'soda' ? sodaConnected.value : activePlatform.value === 'qq' ? qqConnected.value : connected.value)
 const exploreLoading = computed(() =>
-  activePlatform.value === 'soda' ? booting.value || sodaLoading.value : booting.value || sessionSyncing.value
+  activePlatform.value === 'soda' ? booting.value || sodaLoading.value : activePlatform.value === 'qq' ? booting.value : booting.value || sessionSyncing.value
 )
 // 收藏按平台隔离：网易云展示账号红心，汽水展示本机点亮的心
 const platformFavorites = computed(() => favoritesFor(activePlatform.value))
@@ -531,6 +619,9 @@ watch(platformFavorites, list => {
 const activeLikedCover = computed(() => {
   const track = platformFavorites.value[0]
   if (track?.img) return track.img
+  if (activePlatform.value === 'qq') {
+    return qqMinePlaylists.value.find(item => isLikedPlaylistName(item.name))?.cover || ''
+  }
   return activePlatform.value === 'netease' ? (likedPlaylist.value?.cover || '') : ''
 })
 // 收藏详情大封面 = 列表第一首的封面，严格跟随列表顺序，不跳过任何曲目
@@ -539,7 +630,7 @@ const likedCollectionCover = computed(() => collectionTracks.value[0]?.img || ''
 watch(likedCollectionCover, cover => {
   if (collectionLiked.value && cover) void applyCoverPalette(cover)
 })
-const searchBusy = computed(() => activePlatform.value === 'soda' ? sodaSearching.value : searching.value)
+const searchBusy = computed(() => activePlatform.value === 'soda' ? sodaSearching.value : activePlatform.value === 'qq' ? qqSearching.value : searching.value)
 const currentIsFavorite = computed(() => {
   const track = playerState.currentTrack
   if (!track) return false
@@ -621,9 +712,12 @@ watch([pageBackdropCovers, floatTop], async ([covers, onPage]) => {
   if (token !== pageColorToken) return
   pageCoverColors.value = colors.filter(Boolean)
 }, { immediate: true })
-// 平台强调色由 CSS 变量接管，这里同步 html[data-platform] 并刷新无封面时的默认色
+// 平台强调色由 CSS 变量接管，这里同步 html[data-platform] 并刷新无封面时的默认色。
+// 同时把平台选择写回主进程：不管从哪条路径切换，重启后都能恢复到上次使用的平台
 watch(activePlatform, (platform) => {
   document.documentElement.dataset.platform = platform
+  try { localStorage.setItem('dafen.platform', platform) } catch { /* 忽略存储异常 */ }
+  window.api.setPlatform?.(platform)
   void applyCoverPalette(playerState.coverUrl)
 }, { immediate: true })
 
@@ -661,18 +755,52 @@ function setPowerSave(enabled: boolean) {
   syncPowerSavePause()
 }
 
+// 设置：歌词页封面改为方形静态展示
+function setSquareCover(enabled: boolean) {
+  squareCover.value = enabled
+  try { localStorage.setItem('dafen:square-cover', enabled ? '1' : '0') } catch { /* 忽略存储异常 */ }
+}
+
+// 设置：歌词页沉浸（隐藏封面与控制区）
+function setLyricImmersive(enabled: boolean) {
+  lyricImmersive.value = enabled
+  try { localStorage.setItem('dafen:lyric-immersive', enabled ? '1' : '0') } catch { /* 忽略存储异常 */ }
+}
+
+// 设置：歌词页雨效（默认关闭）
+function setLyricRain(enabled: boolean) {
+  lyricRain.value = enabled
+  try { localStorage.setItem('dafen:lyric-rain', enabled ? '1' : '0') } catch { /* 忽略存储异常 */ }
+}
+
+function setExploreLayout(mode: ExploreLayoutMode) {
+  exploreLayout.value = mode
+  try { localStorage.setItem(EXPLORE_LAYOUT_KEY, mode) } catch { /* 忽略存储异常 */ }
+}
+
+function setPauseWallOnHover(enabled: boolean) {
+  pauseWallOnHover.value = enabled
+  try { localStorage.setItem('dafen.explore.pause-hover', enabled ? '1' : '0') } catch { /* 忽略存储异常 */ }
+}
+
+// 设置：开屏动画方案（下次启动生效）
+function setBootAnimation(mode: BootAnimation) {
+  bootAnimation.value = mode
+  try { localStorage.setItem(BOOT_ANIMATION_KEY, mode) } catch { /* 忽略存储异常 */ }
+}
+
 // 歌词页音质——改档后如果当前歌正在该平台播放，立即重新拉流并续播
 function qualityMessage(platform: PlatformKey, requested: string, actual?: { level: string } | null) {
-  const options = platform === 'soda' ? SODA_QUALITY_OPTIONS : NETEASE_QUALITY_OPTIONS
+  const options = platform === 'soda' ? SODA_QUALITY_OPTIONS : platform === 'qq' ? QQ_QUALITY_OPTIONS : NETEASE_QUALITY_OPTIONS
   const label = qualityLabel(options, requested)
   if (actual?.level && actual.level !== requested) {
     return `当前歌曲没有「${label}」，已按「${qualityLabel(options, actual.level)}」播放`
   }
-  return `${platform === 'soda' ? '汽水' : '网易云'}已切换为「${label}」`
+  return `${platform === 'soda' ? '汽水' : platform === 'qq' ? 'QQ 音乐' : '网易云'}已切换为「${label}」`
 }
 
 async function applyQuality(platform: PlatformKey, requested: string) {
-  const options = platform === 'soda' ? SODA_QUALITY_OPTIONS : NETEASE_QUALITY_OPTIONS
+  const options = platform === 'soda' ? SODA_QUALITY_OPTIONS : platform === 'qq' ? QQ_QUALITY_OPTIONS : NETEASE_QUALITY_OPTIONS
   try {
     const actual = await switchQuality(platform, requested)
     notify(qualityMessage(platform, requested, actual))
@@ -747,23 +875,91 @@ function closeExploreDetail() {
 // 打开红心页时按当前平台同步账号红心，避免在手机上新增的收藏在本地迟到
 function refreshActiveFavorites() {
   if (activePlatform.value === 'soda') void syncSodaLikedSongs()
+  else if (activePlatform.value === 'qq') void syncQqLikedSongs()
   else void syncLikedSongs()
 }
 
 /* ============ 歌词加载与高亮 ============ */
 let lyricRequestId = 0
 
-// 没有逐字时间轴时，用字数估一个接近人声的染色时长；
-// 直接取“到下一句的间隔”会把整句拖成 3–5 秒，颜色永远追不上人声
-function estimateLineDuration(text: string, gap: number) {
-  const cjk = (text.match(/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length
-  const latin = (text.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g) || []).length
-  const estimate = Math.min(4.2, Math.max(0.9, (cjk + latin * 1.5) * 0.28))
-  return Math.min(Math.max(0.6, gap), estimate)
+// 没有逐字时间轴时，按“到下一句的间隔”把整句染完。
+// 拿 197 句有 yrc 的歌词实测：这个间隔和真实人声时长平均比值 0.99，
+// 而按字数估（0.28s/字、封顶 4.2s）只能覆盖 38%–78%，颜色会提前跑完、跟不上人声。
+// 留 10% 收尾并封顶 9 秒，避免句末长间奏把整句拖成十几秒。
+function estimateLineDuration(gap: number) {
+  return Math.min(9, Math.max(0.8, gap * 0.9))
 }
 
 function normalizeLyricText(value: string) {
   return value.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase()
+}
+
+/* ============ 歌曲评论 ============ */
+let commentRequestId = 0
+// 同一首歌反复进出详情页时直接用上次的评论卡片，避免每次都先空着等接口
+const commentHotCache = new Map<string, TrackComment[]>()
+const COMMENT_CACHE_LIMIT = 60
+
+function cacheCommentHot(key: string, hot: TrackComment[]) {
+  commentHotCache.delete(key)
+  commentHotCache.set(key, hot)
+  while (commentHotCache.size > COMMENT_CACHE_LIMIT) {
+    const oldest = commentHotCache.keys().next().value
+    if (oldest === undefined) break
+    commentHotCache.delete(oldest)
+  }
+}
+
+// 切歌时就顺手拉好评论卡片：等用户滑到卡片时数据基本已到，不会空着干等。
+// 同一首歌直接用缓存，不再请求。
+watch(() => playerState.currentTrack?.songmid, (songId) => {
+  commentRequestId++
+  const track = playerState.currentTrack
+  commentLoading.value = false
+  showComments.value = false
+  commentTarget.value = null
+  if (!songId || !track) {
+    commentHot.value = []
+    return
+  }
+  const cached = commentHotCache.get(`${track.platform}:${songId}`)
+  commentHot.value = cached || []
+  if (!cached) void loadCommentHot()
+})
+
+// preview：只要封面卡片这一条高赞评论，不批量补楼层数，滑到卡片时很快就能出内容
+async function loadCommentHot() {
+  const track = playerState.currentTrack
+  const songId = track?.songmid
+  if (!track || !songId) return
+  const cacheKey = `${track.platform}:${songId}`
+  if (commentHotCache.has(cacheKey) || commentLoading.value) return
+  const requestId = commentRequestId
+  commentLoading.value = true
+  try {
+    const result = track.platform === 'soda'
+      ? await window.api.sodaComments(songId)
+      : track.platform === 'qq'
+        ? await window.api.qqComments(String(track.qqSongId || songId), 0, 20)
+        : await window.api.neteaseComments(songId, 0, 30, true)
+    if (requestId !== commentRequestId || !result?.success) return
+    const hot = Array.isArray(result.data?.hot) ? result.data.hot : []
+    cacheCommentHot(cacheKey, hot)
+    commentHot.value = hot
+  } catch { /* 评论缺失不影响播放 */ } finally {
+    if (requestId === commentRequestId) commentLoading.value = false
+  }
+}
+
+function openComments(comment: TrackComment) {
+  if (!playerState.currentTrack) return
+  commentTarget.value = comment
+  showComments.value = true
+}
+
+function closeComments() {
+  showComments.value = false
+  commentTarget.value = null
 }
 
 watch(() => playerState.currentTrack?.songmid, async (songId) => {
@@ -803,10 +999,14 @@ watch(() => playerState.currentTrack?.songmid, async (songId) => {
       const matched = Boolean(yrcText) && (yrcText === plain || yrcText.includes(plain) || plain.includes(yrcText))
       const nextTime = lines[index + 1]?.time
       const gap = (nextTime ?? (songEnd > line.time ? songEnd : line.time + 4)) - line.time
+      // 逐字行按第一个字的真实起点切句：LRC 行首和 yrc 首字常差 0.2–0.5 秒，
+      // 用 LRC 时间切会让整行晚亮，开头几个字一出现就已经被染完了
+      const start = matched && yrc && Math.abs(yrc.words[0].time - line.time) < 1 ? yrc.words[0].time : line.time
       return {
         ...line,
+        time: start,
         translation: translations.get(line.time) || '',
-        words: matched && yrc ? yrc.words : [{ time: line.time, duration: estimateLineDuration(line.text, gap), text: line.text }]
+        words: matched && yrc ? yrc.words : [{ time: line.time, duration: estimateLineDuration(gap), text: line.text }]
       }
     })
   } catch { /* 歌词缺失不影响播放 */ }
@@ -939,7 +1139,7 @@ function isAuthFailure(message: string) {
 
 // 掉线的唯一收口：任何接口发现凭据失效都走这里，保证两个平台的清理与提示一致
 function markPlatformAuthInvalid(platform: PlatformKey, expired: boolean) {
-  const alreadyExpired = platform === 'soda' ? sodaExpired.value : neteaseExpired.value
+  const alreadyExpired = platform === 'soda' ? sodaExpired.value : platform === 'qq' ? qqExpired.value : neteaseExpired.value
   if (platform === 'soda') {
     sodaConnected.value = false
     sodaExpired.value = expired
@@ -947,6 +1147,13 @@ function markPlatformAuthInvalid(platform: PlatformKey, expired: boolean) {
     sodaProfile.value = emptyProfile()
     sodaMinePlaylists.value = []
     clearSodaRecommendations()
+  } else if (platform === 'qq') {
+    qqConnected.value = false
+    qqExpired.value = expired
+    qqProfile.value = emptyProfile()
+    qqMinePlaylists.value = []
+    qqRecommendPlaylists.value = []
+    replaceFavorites([], 'qq')
   } else {
     connected.value = false
     neteaseExpired.value = expired
@@ -959,7 +1166,7 @@ function markPlatformAuthInvalid(platform: PlatformKey, expired: boolean) {
   exploreRef.value?.reset()
   // 只在首次判定过期且正在看这个平台时提醒，避免每次打开弹层都重复弹一次
   if (expired && !alreadyExpired && activePlatform.value === platform) {
-    notify(platform === 'soda' ? '汽水登录已过期，请重新扫码登录' : '网易云登录已过期，请重新扫码登录', 'error', 4200)
+    notify(platform === 'soda' ? '汽水登录已过期，请重新扫码登录' : platform === 'qq' ? 'QQ 音乐登录已过期，请重新扫码登录' : '网易云登录已过期，请重新扫码登录', 'error', 4200)
   }
 }
 
@@ -1195,6 +1402,52 @@ async function refreshConnection() {
   }
 }
 
+async function refreshQqConnection() {
+  try {
+    const result = await window.api.qqSessionInfo()
+    const info = result?.data
+    if (info?.expired) { markPlatformAuthInvalid('qq', true); return }
+    qqExpired.value = false
+    qqConnected.value = Boolean(info?.connected)
+    if (!qqConnected.value) {
+      qqProfile.value = emptyProfile()
+      qqMinePlaylists.value = []
+      qqRecommendPlaylists.value = []
+      return
+    }
+    const library = await window.api.qqLibrary()
+    if (!library?.success) throw new Error(library?.error || 'QQ 音乐资料读取失败')
+    qqProfile.value = { ...emptyProfile(), ...(library.data?.profile || {}) }
+    qqMinePlaylists.value = library.data?.playlists || []
+    // 推荐歌单单独拉：失败不影响个人歌单展示
+    try {
+      const recommend = await window.api.qqRecommend()
+      if (recommend?.success) qqRecommendPlaylists.value = recommend.data || []
+    } catch (error: any) {
+      console.warn('[QQ 音乐] 推荐歌单同步失败:', error?.message || error)
+    }
+    await syncQqLikedSongs()
+  } catch (error: any) {
+    if (String(error?.message || '').includes('登录已失效')) markPlatformAuthInvalid('qq', true)
+    else console.warn('[QQ 音乐] 账号资料同步失败:', error?.message || error)
+  }
+}
+
+async function syncQqLikedSongs() {
+  try {
+    const result = await window.api.qqLiked()
+    if (result?.success && Array.isArray(result.data)) replaceFavorites(result.data as MusicInfo[], 'qq')
+  } catch (error: any) { console.warn('[QQ 音乐] 收藏同步失败:', error?.message || error) }
+}
+
+async function handleQqConnected() {
+  showLogin.value = false
+  revealLoginSuccess()
+  await refreshQqConnection()
+  if (activePlatform.value === 'qq') void refreshActiveData('qq', true)
+  notify('QQ 音乐已连接')
+}
+
 let sessionRecheckAt = 0
 let sessionRechecking = false
 
@@ -1205,14 +1458,14 @@ async function revalidateActiveSession(force = false) {
   const now = Date.now()
   if (!force && now - sessionRecheckAt < 2 * 60_000) return
   const platform = activePlatform.value
-  if (platform === 'soda' ? !sodaConnected.value : !connected.value) return
+  if (platform === 'soda' ? !sodaConnected.value : platform === 'qq' ? !qqConnected.value : !connected.value) return
   sessionRecheckAt = now
   const epoch = platform === 'soda' ? sodaAccountEpoch : accountEpoch
   sessionRechecking = true
   try {
     const result = platform === 'soda'
       ? await window.api.sodaSessionInfo()
-      : await window.api.neteaseSessionInfo()
+      : platform === 'qq' ? await window.api.qqSessionInfo() : await window.api.neteaseSessionInfo()
     if (platform !== activePlatform.value) return
     if (epoch !== (platform === 'soda' ? sodaAccountEpoch : accountEpoch)) return
     if (result?.data?.expired) markPlatformAuthInvalid(platform, true)
@@ -1226,18 +1479,19 @@ async function revalidateActiveSession(force = false) {
 // 手机上收藏的歌曲、新建的歌单不会主动通知桌面端：回到前台、切平台或重新进入主页时
 // 低频静默补一次资料与红心，避免一直停在上一次进入时的数据
 const DATA_REFRESH_MS = 60_000
-const dataRefreshAt: Record<PlatformKey, number> = { netease: 0, soda: 0 }
+const dataRefreshAt: Record<PlatformKey, number> = { netease: 0, soda: 0, qq: 0 }
 const dataRefreshing = new Set<PlatformKey>()
 
 async function refreshActiveData(platform: PlatformKey = activePlatform.value, force = false) {
   if (dataRefreshing.has(platform)) return
   if (!force && Date.now() - dataRefreshAt[platform] < DATA_REFRESH_MS) return
-  if (platform === 'soda' ? !sodaConnected.value : !connected.value) return
+  if (platform === 'soda' ? !sodaConnected.value : platform === 'qq' ? !qqConnected.value : !connected.value) return
   dataRefreshing.add(platform)
   dataRefreshAt[platform] = Date.now()
   try {
     // 静默刷新失败时保留现有数据；凭据过期仍由 loadLibrary / loadSodaLibrary 统一提示
     if (platform === 'soda') await Promise.all([loadSodaLibrary(sodaAccountEpoch), syncSodaLikedSongs()])
+    else if (platform === 'qq') await refreshQqConnection()
     else await Promise.all([loadLibrary(true), syncLikedSongs()])
   } finally {
     dataRefreshing.delete(platform)
@@ -1279,6 +1533,17 @@ function resetPlayback() {
 
 function handleLoggedOut(platform: PlatformKey = 'netease') {
   if (platform === 'soda') { handleSodaLoggedOut(); return }
+  if (platform === 'qq') {
+    qqConnected.value = false
+    qqExpired.value = false
+    qqProfile.value = emptyProfile()
+    qqMinePlaylists.value = []
+    qqRecommendPlaylists.value = []
+    replaceFavorites([], 'qq')
+    showLogin.value = false
+    notify('已退出 QQ 音乐账号')
+    return
+  }
   accountEpoch++
   libraryRequestId++
   likedRequestId++
@@ -1378,7 +1643,7 @@ function openSettings() {
 }
 
 function openLogin(platform?: PlatformKey) {
-  loginPlatform.value = platform === 'soda' ? 'soda' : platform === 'netease' ? 'netease' : activePlatform.value
+  loginPlatform.value = platform || activePlatform.value
   platformOpen.value = false
   sidebarOpen.value = false
   showSettings.value = false
@@ -1389,7 +1654,7 @@ let platformChooserTimer: ReturnType<typeof setTimeout> | undefined
 
 // 当前就是汽水且未登录时，直接进汽水登录；其他情况仍交给平台选择
 function handleExploreConnect() {
-  if (activePlatform.value === 'soda' && !sodaConnected.value) { openLogin('soda'); return }
+  if (activePlatform.value !== 'netease' && !activeConnected.value) { openLogin(activePlatform.value); return }
   openPlatformChooser()
 }
 
@@ -1409,9 +1674,8 @@ function openPlatformChooser() {
 function openPlatform(platform: PlatformKey) {
   platformOpen.value = false
   if (platform !== activePlatform.value) {
+    // 落盘由 activePlatform 的 watch 统一处理
     activePlatform.value = platform
-    try { localStorage.setItem('dafen.platform', platform) } catch { /* 忽略存储异常 */ }
-    window.api.setPlatform?.(platform)
     // 切平台先收起上一平台的详情与搜索；探索页整页随切换动画重建
     closeSearch()
     clearSearch()
@@ -1423,11 +1687,12 @@ function openPlatform(platform: PlatformKey) {
     if ((playerState.currentTrack || queueTracks.value.length) && queuedPlatform !== platform) resetPlayback()
     notify(platform === 'soda'
       ? (sodaConnected.value ? '已切换至汽水音乐' : '已切换至汽水音乐 · 登录后查看内容')
-      : '已切换至网易云音乐')
+      : platform === 'qq' ? (qqConnected.value ? '已切换至 QQ 音乐' : '已切换至 QQ 音乐 · 登录后使用账号功能') : '已切换至网易云音乐')
     if (platform === 'soda') {
       if (sodaConnected.value) void loadSodaRecommendations()
       else openLogin('soda')
     }
+    if (platform === 'qq' && !qqConnected.value) openLogin('qq')
     // 推荐有缓存时切平台不会发请求，这里主动校验一次，过期能立刻亮出来
     void revalidateActiveSession(true)
     void refreshActiveData(platform)
@@ -1439,6 +1704,7 @@ function openPlatform(platform: PlatformKey) {
     void refreshConnection()
   }
   if (platform === 'soda' && !sodaConnected.value) openLogin('soda')
+  if (platform === 'qq' && !qqConnected.value) openLogin('qq')
 }
 
 
@@ -1448,6 +1714,28 @@ let sodaSearchRequestId = 0
 async function searchMusic(word: string) {
   if (!word || searchBusy.value) return
   keyword.value = word
+  if (!activeConnected.value) {
+    const platform = activePlatform.value
+    notify(`${platform === 'qq' ? 'QQ 音乐' : platform === 'soda' ? '汽水音乐' : '网易云音乐'}未登录，请先扫码登录后再搜索。`, 'error')
+    openLogin(platform)
+    return
+  }
+  if (activePlatform.value === 'qq') {
+    const requestId = ++qqSearchRequestId
+    qqSearching.value = true
+    try {
+      const result = await window.api.qqSearch(word)
+      if (requestId !== qqSearchRequestId || activePlatform.value !== 'qq') return
+      if (!result.success) throw new Error(result.error || 'QQ 音乐搜索失败')
+      searchResults.value = result.data as MusicInfo[]
+      submittedKeyword.value = word
+      searched.value = true
+    } catch (error: any) {
+      if (requestId !== qqSearchRequestId) return
+      notify(error?.message || 'QQ 音乐搜索失败，请稍后重试', 'error')
+    } finally { if (requestId === qqSearchRequestId) qqSearching.value = false }
+    return
+  }
   if (activePlatform.value === 'soda') {
     const requestId = ++sodaSearchRequestId
     sodaSearching.value = true
@@ -1483,6 +1771,9 @@ function clearSearch() {
   keyword.value = ''
   searchResults.value = []
   sodaSearchResults.value = []
+  searchResults.value = []
+  qqSearchRequestId++
+  qqSearching.value = false
   sodaSearchRequestId++
   sodaSearching.value = false
   submittedKeyword.value = ''
@@ -1520,6 +1811,13 @@ function reportPlaybackError(error: any, fallback: string) {
 }
 
 async function playTrack(track: MusicInfo, queue: MusicInfo[] = [track], index = 0) {
+  const platform = track.platform || activePlatform.value
+  const platformConnected = platform === 'qq' ? qqConnected.value : platform === 'soda' ? sodaConnected.value : connected.value
+  if (!platformConnected) {
+    notify(`${platform === 'qq' ? 'QQ 音乐' : platform === 'soda' ? '汽水音乐' : '网易云音乐'}未登录，请先扫码登录后再播放。`, 'error', 4600)
+    openLogin(platform)
+    return
+  }
   if (track.unavailable) {
     notify(`「${track.name}」已下架或版权受限，无法播放`, 'error')
     return
@@ -1581,6 +1879,19 @@ async function expandCollection(collection: { id: string; name: string; cover: s
       })
       return
     }
+    if (platform === 'qq') {
+      collectionLoading.value = true
+      try {
+        const tracks = mapError(await window.api.qqPlaylist(collection.id, true), '暂时无法刷新 QQ 音乐收藏') as MusicInfo[]
+        if (requestId === collectionRequestId) {
+          collectionServerTracks.value = tracks
+          collectionTracks.value = tracks
+        }
+      } catch (error: any) {
+        if (requestId === collectionRequestId) collectionError.value = String(error?.message || '暂时无法刷新 QQ 音乐收藏')
+      } finally { if (requestId === collectionRequestId) collectionLoading.value = false }
+      return
+    }
     collectionLoading.value = true
     void refreshLikedCollection(collection.id, requestId)
     // 汽水红心详情直接读账号歌单，内存镜像同时补一次，爱心不用等下一次同步才亮
@@ -1591,7 +1902,8 @@ async function expandCollection(collection: { id: string; name: string; cover: s
   try {
     const request = platform === 'soda'
       ? window.api.sodaPlaylist(collection.id)
-      : window.api.neteaseCollection('playlist', collection.id)
+      : platform === 'qq' ? window.api.qqPlaylist(collection.id)
+        : window.api.neteaseCollection('playlist', collection.id)
     const tracks = mapError(await request, '暂时无法打开这份歌单') as MusicInfo[]
     if (requestId !== collectionRequestId || platform !== activePlatform.value) return
     collectionTracks.value = tracks
@@ -1666,16 +1978,20 @@ function playExploreTrack(track: MusicInfo, queue: MusicInfo[], index: number, c
 }
 
 /* ============ 推荐播放 ============ */
-// 只记平台和歌曲 id：启动时没有正在播放的种子，用上一次的网易云歌曲续上心动模式
-type RecommendSeed = { songmid: string; platform: 'netease' | 'soda' }
+// 只记平台和歌曲 id：启动时没有正在播放的种子，用上一次的歌曲续上心动模式
+type RecommendSeed = { songmid: string; platform: 'netease' | 'soda' | 'qq'; qqSongId?: number }
 
 function readRecommendSeed(): RecommendSeed | null {
   try {
     const raw = localStorage.getItem('dafen:last-seed')
     if (!raw) return null
     const seed = JSON.parse(raw)
-    if (seed?.songmid && (seed.platform === 'netease' || seed.platform === 'soda')) {
-      return { songmid: String(seed.songmid), platform: seed.platform }
+    if (seed?.songmid && (seed.platform === 'netease' || seed.platform === 'soda' || seed.platform === 'qq')) {
+      return {
+        songmid: String(seed.songmid),
+        platform: seed.platform,
+        qqSongId: Number.isSafeInteger(Number(seed.qqSongId)) ? Number(seed.qqSongId) : undefined
+      }
     }
   } catch { /* 种子损坏时按没有种子处理 */ }
   return null
@@ -1687,15 +2003,42 @@ watch(() => playerState.currentTrack?.songmid, () => {
   try {
     localStorage.setItem('dafen:last-seed', JSON.stringify({
       songmid: track.songmid,
-      platform: track.platform || 'netease'
+      platform: track.platform || 'netease',
+      ...(track.platform === 'qq' && track.qqSongId ? { qqSongId: track.qqSongId } : {})
     }))
   } catch { /* 忽略存储异常 */ }
 }, { immediate: true })
 
-// 网易云优先用心动模式续种子歌曲，没有种子或心动模式失败时退回私人FM；汽水用官方推荐流
-async function loadRecommendedTracks(platform: 'netease' | 'soda', seedId = ''): Promise<MusicInfo[]> {
+// 网易云优先用心动模式续种子歌曲，没有种子或心动模式失败时退回私人FM；汽水用官方推荐流；
+// QQ 有种子时走官方 autoplay（和客户端「接着听」同一上游），失败或没有种子时退回雷达流
+async function loadRecommendedTracks(platform: 'netease' | 'soda' | 'qq', seedId = ''): Promise<MusicInfo[]> {
   if (platform === 'soda') {
     return mapError(await window.api.sodaFeed(50), '推荐队列加载失败') as MusicInfo[]
+  }
+  if (platform === 'qq') {
+    const numericSeed = Number(seedId)
+    if (Number.isSafeInteger(numericSeed) && numericSeed > 0) {
+      try {
+        const seeded = mapError(await window.api.qqAutoplay([numericSeed], 50), '心动模式加载失败') as MusicInfo[]
+        if (seeded.length) return seeded
+      } catch {
+        // 种子推荐失败（未登录或上游拒绝）时继续走雷达流
+      }
+    }
+    // 雷达每页 10 首，连续取 3 页拼成约 30 首；某页为空就停，按歌曲 id 去重
+    const radarTracks: MusicInfo[] = []
+    const seen = new Set<string>()
+    for (const page of [1, 2, 3]) {
+      const pageTracks = mapError(await window.api.qqRadar(page), '推荐播放加载失败') as MusicInfo[]
+      if (!pageTracks.length) break
+      for (const track of pageTracks) {
+        const key = track.qqSongId ? String(track.qqSongId) : track.songmid
+        if (seen.has(key)) continue
+        seen.add(key)
+        radarTracks.push(track)
+      }
+    }
+    return radarTracks
   }
   const playlistId = likedPlaylist.value?.id || ownedPlaylists.value[0]?.id || ''
   if (seedId && playlistId) {
@@ -1723,26 +2066,44 @@ function capRecommendVip(tracks: MusicInfo[]): MusicInfo[] {
 async function startRecommendedPlayback(auto = false) {
   if (recommendLoading.value) return
   const platform = activePlatform.value
-  const loggedIn = platform === 'soda' ? sodaConnected.value : connected.value
+  const loggedIn = platform === 'soda'
+    ? sodaConnected.value
+    : platform === 'qq'
+      ? qqConnected.value
+      : connected.value
   if (!loggedIn) {
     if (auto) return
-    notify(platform === 'soda' ? '登录汽水音乐后即可使用推荐播放' : '登录网易云音乐后即可使用推荐播放', 'error')
+    notify(
+      platform === 'soda'
+        ? '登录汽水音乐后即可使用推荐播放'
+        : platform === 'qq'
+          ? '登录 QQ 音乐后即可使用推荐播放'
+          : '登录网易云音乐后即可使用推荐播放',
+      'error'
+    )
     openLogin()
     return
   }
   // 开机自动播放只在还没开始听歌时接管
   if (auto && (playerState.currentTrack || queueTracks.value.length)) return
-  // 心动模式开启动画两个平台共用；开机自动接管时不弹窗
+  // 心动模式开启动画三个平台共用；开机自动接管时不弹窗
   const showHeartWindow = !auto
   if (showHeartWindow) heartOpening.value = 'opening'
   recommendLoading.value = true
   try {
-    const currentSeed = playerState.currentTrack?.platform === platform ? playerState.currentTrack.songmid : ''
+    const currentTrack = playerState.currentTrack?.platform === platform ? playerState.currentTrack : null
     const lastSeed = readRecommendSeed()
-    // 没有正在播放的歌时，用最近播放或红心里的第一首当种子，保证启动也能进心动模式
-    const seedId = currentSeed
-      || (platform === 'netease' ? favoritesFor('netease')[0]?.songmid || '' : '')
-      || (lastSeed?.platform === platform ? lastSeed.songmid : '')
+    // 没有正在播放的歌时，用红心里的第一首或上次播放的歌当种子，保证启动也能进心动模式
+    const seedId = platform === 'qq'
+      ? String(
+          currentTrack?.qqSongId
+            || favoritesFor('qq')[0]?.qqSongId
+            || (lastSeed?.platform === 'qq' ? lastSeed.qqSongId : '')
+            || ''
+        )
+      : currentTrack?.songmid
+        || (platform === 'netease' ? favoritesFor('netease')[0]?.songmid || '' : '')
+        || (lastSeed?.platform === platform ? lastSeed.songmid : '')
     const data = await loadRecommendedTracks(platform, seedId)
     if (platform !== activePlatform.value) return
     // 请求期间用户已经自己点歌时，不要用推荐队列盖掉他的选择
@@ -1778,7 +2139,34 @@ const favoriteRequests = new Set<string>()
 async function toggleCurrentFavorite() {
   const track = playerState.currentTrack
   if (!track) return
-  const platform = track.platform === 'soda' ? 'soda' : 'netease'
+  const platform = track.platform === 'soda' ? 'soda' : track.platform === 'qq' ? 'qq' : 'netease'
+  if (platform === 'qq') {
+    const wasFavorite = isFavorite(track.songmid, 'qq')
+    if (!qqConnected.value) {
+      toggleFavorite(track)
+      notify(wasFavorite ? '已从 QQ 音乐本地收藏移除' : '已加入 QQ 音乐本地收藏')
+      return
+    }
+    const songId = Number(track.qqSongId || 0)
+    if (!songId) {
+      notify('这首歌曲暂时无法同步 QQ 音乐收藏', 'error')
+      return
+    }
+    const requestKey = `qq:${track.songmid}`
+    if (favoriteRequests.has(requestKey)) return
+    favoriteRequests.add(requestKey)
+    toggleFavorite(track)
+    try {
+      const result = await window.api.qqLike(songId, track.songmid, !wasFavorite)
+      if (!result?.success) throw new Error(result?.error || 'QQ 音乐收藏同步失败')
+      void syncQqLikedSongs()
+      notify(wasFavorite ? '已从 QQ 音乐收藏移除' : '已加入 QQ 音乐收藏')
+    } catch (error: any) {
+      toggleFavorite(track)
+      notify(error?.message || 'QQ 音乐收藏同步失败', 'error')
+    } finally { favoriteRequests.delete(requestKey) }
+    return
+  }
   const epoch = platform === 'soda' ? sodaAccountEpoch : accountEpoch
   const connectedAccount = platform === 'soda' ? sodaConnected.value : connected.value
   const liked = currentIsFavorite.value
@@ -1850,7 +2238,13 @@ function playPrevious() {
 
 function playNext() {
   const next = peekNextTrack(playMode.value)
-  if (!next) return
+  if (!next) {
+    const info = getCurrentInfo()
+    if (playMode.value === 'sequence' && info.queue.length > 0 && info.index >= info.queue.length - 1) {
+      notify('已经是最后一首了')
+    }
+    return
+  }
   const previousIndex = getCurrentInfo().index
   queueIndex.value = next.index
   void play(next.track)
@@ -1881,11 +2275,14 @@ function handleVolume(value: number) {
 function openLyrics() {
   if (!playerState.currentTrack) { notify('先播放一首歌，再打开歌词。'); return }
   showLyrics.value = true
+  // 打开详情页就把评论卡片补上，滑过去时不用等
+  void loadCommentHot()
   notify('按 ESC 退出歌词页')
 }
 
 async function closeLyrics() {
   showLyrics.value = false
+  closeComments()
   try { await window.api.exitFullscreen() } catch { /* 忽略 */ }
   isFullscreen.value = false
 }
@@ -1893,6 +2290,7 @@ async function closeLyrics() {
 // 歌词页选音质：按当前歌曲所属平台写入对应偏好
 function handleQualitySelect(value: string) {
   if (currentTrackPlatform.value === 'soda') void setSodaQuality(value as SodaQuality)
+  else if (currentTrackPlatform.value === 'qq') void applyQuality('qq', value)
   else void setNeteaseQuality(value as NeteaseQuality)
 }
 
@@ -2011,6 +2409,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
   if (event.key === 'Escape') {
     // 从最上层的界面开始逐层退出
+    if (showComments.value) { closeComments(); return }
     if (searchOpen.value) { closeSearch(); return }
     if (platformOpen.value) { platformOpen.value = false; return }
     if (showLogin.value) { showLogin.value = false; return }
@@ -2052,6 +2451,7 @@ let offFullscreenChange: (() => void) | null = null
 let offMaximizeChange: (() => void) | null = null
 let offLoginState: (() => void) | null = null
 let offSodaLoginState: (() => void) | null = null
+let offQqLoginState: (() => void) | null = null
 let offTrayCommand: (() => void) | null = null
 
 // 托盘面板是独立窗口，播放状态由主窗口主动同步过去
@@ -2122,6 +2522,9 @@ onMounted(() => {
   offSodaLoginState = window.api.onSodaLoginState?.((state: any) => {
     if (state?.phase === 'success') void handleSodaConnected()
   }) ?? null
+  offQqLoginState = window.api.onQqLoginState?.((state: any) => {
+    if (state?.phase === 'success') void handleQqConnected()
+  }) ?? null
   offTrayCommand = window.api.onTrayCommand?.((action) => {
     if (action === 'toggle') togglePlay()
     else if (action === 'prev') playPrevious()
@@ -2140,10 +2543,10 @@ onMounted(() => {
   void window.api.windowIsFullscreen().then((fullscreen) => { isFullscreen.value = fullscreen }).catch(() => { /* 忽略 */ })
   // 等账号状态确认、开屏收起后再自动开播，避免未登录时弹登录或和启动动画抢时间
   void (async () => {
-    await Promise.allSettled([refreshConnection(), refreshSodaConnection()])
+    await Promise.allSettled([refreshConnection(), refreshSodaConnection(), refreshQqConnection()])
     // 启动刚校验过，记下时间，避免窗口一获得焦点就重复请求
     sessionRecheckAt = Date.now()
-    dataRefreshAt.netease = dataRefreshAt.soda = Date.now()
+    dataRefreshAt.netease = dataRefreshAt.soda = dataRefreshAt.qq = Date.now()
     if (activePlatform.value === 'soda' && sodaConnected.value) await loadSodaRecommendations()
     if (showSplash.value) {
       await new Promise<void>((resolve) => {
@@ -2189,6 +2592,7 @@ onBeforeUnmount(() => {
   offMaximizeChange?.()
   offLoginState?.()
   offSodaLoginState?.()
+  offQqLoginState?.()
   offTrayCommand?.()
   offLyricVisibility?.()
   offLyricCommand?.()
@@ -2219,12 +2623,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: var(--text-cream);
   font-family: var(--font-body);
-  background:
-    radial-gradient(1100px 520px at 50% -12%, var(--accent-live-glow), transparent 62%),
-    radial-gradient(760px 480px at 108% 88%, rgba(224, 140, 175, 0.14), transparent 60%),
-    radial-gradient(720px 520px at -8% 96%, rgba(90, 116, 232, 0.12), transparent 60%),
-    linear-gradient(178deg, #fcfaff 0%, #f4f0fb 58%, #ece7f6 100%);
-  transition: background 1.2s ease;
+  /* 页面统一白底；封面取色的氛围由各页自己的背景层负责 */
+  background: #fff;
 }
 /* ============ 探索页：全窗口画布 ============ */
 .app-shell.explore-full .stage { height: 100%; }
@@ -2259,7 +2659,7 @@ onBeforeUnmount(() => {
 }
 .page-cover-blob {
   position: absolute;
-  opacity: 0.5;
+  opacity: 0.42;
   filter: blur(6px);
   -webkit-mask-image: radial-gradient(closest-side, #000 26%, transparent 100%);
   mask-image: radial-gradient(closest-side, #000 26%, transparent 100%);
@@ -2286,6 +2686,15 @@ onBeforeUnmount(() => {
 .stage-swap-enter-active, .stage-swap-leave-active { will-change: opacity, transform; }
 .stage-swap-enter-from { opacity: 0; transform: translateY(18px); }
 .stage-swap-leave-to { opacity: 0; transform: translateY(-10px); }
+/* 评论面板：从窗口右缘向左滑入铺开，关闭时再缩回右缘 */
+.comments-slide-enter-active {
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+}
+.comments-slide-leave-active {
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.24s ease;
+}
+.comments-slide-enter-from,
+.comments-slide-leave-to { transform: translateX(100%); opacity: 0.5; }
 /* 我的音乐 / 歌单的歌单详情：和探索页共用展开层，铺满整个窗口 */
 .collection-expanded.page-fixed {
   position: fixed;
@@ -2296,7 +2705,7 @@ onBeforeUnmount(() => {
 /* 我的音乐 / 歌单：底色跟着当前封面主色走，和歌单详情页同一套氛围 */
 .app-shell.float-top {
   background:
-    radial-gradient(80% 62% at 4% 0%, color-mix(in srgb, var(--accent-live) 20%, transparent), transparent 66%),
+    radial-gradient(80% 62% at 4% 0%, color-mix(in srgb, var(--accent-live) 14%, transparent), transparent 66%),
     radial-gradient(70% 58% at 98% 100%, var(--accent-live-glow), transparent 74%),
     radial-gradient(1100px 520px at 50% -12%, var(--accent-live-glow), transparent 62%),
     radial-gradient(760px 480px at 108% 88%, rgba(224, 140, 175, 0.14), transparent 60%),

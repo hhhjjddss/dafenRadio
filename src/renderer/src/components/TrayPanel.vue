@@ -13,7 +13,7 @@
             <span class="eq" :class="{ live: state.playing }" aria-hidden="true"><i></i><i></i><i></i></span>
             <em>{{ state.playing ? 'NOW PLAYING' : state.hasTrack ? 'PAUSED' : 'DAFEN RADIO' }}</em>
           </span>
-          <span class="tray-platform">{{ state.platform === 'soda' ? '汽水音乐' : '网易云音乐' }}</span>
+          <span class="tray-platform">{{ state.platform === 'soda' ? '汽水音乐' : state.platform === 'qq' ? 'QQ 音乐' : '网易云音乐' }}</span>
         </div>
         <strong class="tray-title" :title="state.title">{{ state.title || '让音乐开始' }}</strong>
         <span class="tray-artist">{{ state.artist || (state.hasTrack ? 'DaFen Radio' : '点击封面打开主窗口') }}</span>
@@ -48,7 +48,7 @@ interface TrayState {
   cover: string
   playing: boolean
   hasTrack: boolean
-  platform: 'netease' | 'soda'
+  platform: 'netease' | 'soda' | 'qq'
 }
 
 const EMPTY: TrayState = { title: '', artist: '', cover: '', playing: false, hasTrack: false, platform: 'netease' }
@@ -58,8 +58,8 @@ const coverBroken = ref(false)
 let offTrayState: (() => void) | null = null
 
 const accentVars = computed(() => ({
-  '--tray-accent': state.value.platform === 'soda' ? '#12a05a' : '#cf2e3f',
-  '--tray-accent-soft': state.value.platform === 'soda' ? 'rgba(18, 160, 90, 0.16)' : 'rgba(207, 46, 63, 0.14)'
+  '--tray-accent': state.value.platform === 'soda' ? '#12a05a' : state.value.platform === 'qq' ? '#3fd692' : '#cf2e3f',
+  '--tray-accent-soft': state.value.platform === 'soda' ? 'rgba(18, 160, 90, 0.16)' : state.value.platform === 'qq' ? 'rgba(63, 214, 146, 0.16)' : 'rgba(207, 46, 63, 0.14)'
 }))
 
 watch(() => state.value.cover, () => { coverBroken.value = false })
@@ -280,13 +280,13 @@ onBeforeUnmount(() => {
 .tray-controls > .tray-play {
   width: 32px;
   height: 32px;
-  background: var(--tray-accent);
-  box-shadow: 0 6px 14px var(--tray-accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  background: var(--play-accent);
+  box-shadow: 0 6px 14px var(--play-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
   color: #fff;
 }
 
 .tray-controls > .tray-play:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tray-accent) 88%, #000);
+  background: var(--play-accent-deep);
   color: #fff;
   transform: translateY(-1px) scale(1.03);
 }

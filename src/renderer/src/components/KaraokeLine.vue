@@ -42,7 +42,7 @@ function wordStyle(word: KaraokeWord) {
 .word-sung {
   position: absolute;
   inset: 0;
-  color: var(--amber);
+  color: var(--play-accent);
   clip-path: inset(0 calc(100% - var(--fill, 0%)) 0 0);
   pointer-events: none;
   white-space: pre;

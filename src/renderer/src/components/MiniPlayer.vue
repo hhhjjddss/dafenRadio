@@ -51,7 +51,7 @@
               :style="titleStyle"
             ><span class="title-seg">{{ track?.name || '让音乐开始' }}</span><span v-if="titleScroll !== null" class="title-seg" aria-hidden="true">{{ track?.name || '让音乐开始' }}</span></strong>
           </span>
-          <i v-if="track?.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
+          <i v-if="track?.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip', qq: track.platform === 'qq' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
         </div>
         <small class="mini-artist">{{ track?.singer || '挑一首喜欢的歌' }}</small>
       </div>
@@ -532,6 +532,16 @@ defineExpose({ enter })
    
   letter-spacing: 0.02em;
 }
+/* QQ 音乐会员标：浅绿底 + 白字 */
+.vip-tag.qq {
+  padding: 0 4px;
+  border: 1px solid rgba(49, 194, 124, 0.55);
+  border-radius: 4px;
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 
 .mini-lyric {
   position: relative;
@@ -571,8 +581,8 @@ defineExpose({ enter })
   height: 6px;
   margin-left: -3px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 7px var(--amber-glow);
+  background: var(--play-accent);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 7px var(--play-glow);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -583,7 +593,7 @@ defineExpose({ enter })
   appearance: none;
   -webkit-appearance: none;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--amber) 0 var(--progress), rgba(70, 55, 110, 0.12) var(--progress) 100%);
+  background: linear-gradient(to right, var(--play-accent) 0 var(--progress), rgba(70, 55, 110, 0.12) var(--progress) 100%);
   cursor: pointer;
   transition: height 0.18s;
 }
@@ -593,8 +603,8 @@ defineExpose({ enter })
   -webkit-appearance: none;
   width: 9px; height: 9px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 8px var(--accent-live-glow);
+  background: var(--play-accent);
+  box-shadow: 0 0 8px var(--play-glow);
 }
 /* 推荐播放：收在控制组末尾，跟其它圆形按钮同一尺寸 */
 .recommend-btn { flex: none; }
@@ -607,6 +617,18 @@ defineExpose({ enter })
 }
 .recommend-btn:disabled { cursor: wait; }
 .recommend-btn.loading :deep(svg) { animation: recommend-pulse 0.9s ease-in-out infinite; }
+/* 心动模式生效时，图标按双跳节奏轻微起伏，像心跳 */
+.recommend-btn.on:not(.loading) :deep(svg) {
+  transform-origin: center;
+  animation: recommend-heartbeat 1.8s ease-in-out infinite;
+}
+@keyframes recommend-heartbeat {
+  0%, 58%, 100% { transform: scale(1); }
+  8% { transform: scale(1.16); }
+  18% { transform: scale(1); }
+  28% { transform: scale(1.1); }
+  40% { transform: scale(1); }
+}
 @keyframes recommend-pulse {
   0%, 100% { opacity: 0.35; transform: scale(0.86); }
   50% { opacity: 1; transform: scale(1); }
@@ -627,9 +649,9 @@ defineExpose({ enter })
 .ctl.play {
   width: 38px; height: 38px;
   margin: 0 3px;
-  background: linear-gradient(160deg, var(--amber), var(--amber-dim));
+  background: linear-gradient(160deg, var(--play-accent), var(--play-accent-deep));
   color: #fff;
-  box-shadow: 0 6px 18px rgba(70, 55, 110, 0.2), 0 0 18px var(--accent-live-glow);
+  box-shadow: 0 6px 18px rgba(70, 55, 110, 0.2), 0 0 18px var(--play-glow);
 }
 .ctl.play:hover { transform: scale(1.06); color: #fff; }
 .ctl.play:active { transform: scale(0.95); }

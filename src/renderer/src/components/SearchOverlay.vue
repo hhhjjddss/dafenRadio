@@ -7,8 +7,9 @@
           <input
             ref="searchInput"
             v-model="draft"
+            :disabled="!connected"
             :aria-label="platform === 'soda' ? '搜索汽水歌单' : '搜索歌曲'"
-            :placeholder="platform === 'soda' ? '搜索汽水歌单…' : '搜索歌曲、歌手、专辑…'"
+            :placeholder="!connected ? '登录后搜索音乐' : platform === 'soda' ? '搜索汽水歌单…' : '搜索歌曲、歌手、专辑…'"
             autocomplete="off"
             spellcheck="false"
             @keydown.enter="onSearchEnter"
@@ -18,7 +19,12 @@
         </div>
 
         <div ref="searchListEl" class="search-dialog-body">
-          <div v-if="!busy && !searched" class="sd-idle">
+          <div v-if="!connected" class="sd-idle sd-login-prompt">
+            <span class="sd-idle-icon"><Unplug :size="21" :stroke-width="1.8" /></span>
+            <strong>尚未连接音乐平台</strong>
+            <p>登录音乐平台，体验完整功能</p>
+          </div>
+          <div v-else-if="!busy && !searched" class="sd-idle">
             <span class="sd-idle-icon"><Search :size="22" /></span>
             <p>{{ platform === 'soda' ? '输入关键词，发现汽水歌单' : '输入关键词，发现你的音乐' }}</p>
           </div>
@@ -76,7 +82,7 @@
                   <span class="sd-title">
                     <strong>{{ track.name }}</strong>
                     <i v-if="track.unavailable" class="offline-tag">版权受限</i>
-                    <i v-else-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
+                    <i v-else-if="track.vip" class="vip-tag" :class="[track.vip, { soda: track.platform === 'soda' && track.vip === 'vip', qq: track.platform === 'qq' && track.vip === 'vip' }]">{{ track.vip === 'paid' ? '付费' : 'VIP' }}</i>
                   </span>
                   <small>{{ track.singer }}<template v-if="track.album"> · {{ track.album }}</template></small>
                 </span>
@@ -94,7 +100,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { AudioLines, ListMusic, Music2, Play, Search, X } from '@lucide/vue'
+import { AudioLines, ListMusic, Music2, Play, Search, Unplug, X } from '@lucide/vue'
 import type { MusicInfo } from '../composables/useNetease'
 import { fallbackCoverOnError } from '../utils/cover'
 
@@ -102,7 +108,8 @@ interface Playlist { id: string; name: string; cover: string; count?: number; cr
 
 const props = defineProps<{
   open: boolean
-  platform: 'netease' | 'soda'
+  connected: boolean
+  platform: 'netease' | 'soda' | 'qq'
   keyword: string
   results: MusicInfo[]
   sodaResults: Playlist[]
@@ -121,6 +128,7 @@ const emit = defineEmits<{
   'play-track': [track: MusicInfo, index: number]
   'play-all': []
   'open-playlist': [list: Playlist]
+  'open-login': []
 }>()
 
 const draft = computed({
@@ -130,6 +138,7 @@ const draft = computed({
 const searchFilled = computed(() => props.busy || props.searched)
 const searchListEl = ref<HTMLElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
+const loginButton = ref<HTMLButtonElement | null>(null)
 const dialogEl = ref<HTMLElement | null>(null)
 
 // 焦点陷阱：Tab 只在浮层内循环，不会跑到背后的播放条与画布上
@@ -154,8 +163,10 @@ function onDialogKeydown(event: KeyboardEvent) {
 watch(() => props.open, async (open) => {
   if (!open) return
   await nextTick()
-  searchInput.value?.focus()
-  searchInput.value?.select()
+  if (props.connected) {
+    searchInput.value?.focus()
+    searchInput.value?.select()
+  } else loginButton.value?.focus()
 })
 
 watch(() => props.submittedKeyword, async () => {
@@ -218,7 +229,7 @@ function formatTime(seconds: number) {
 }
 .search-dialog.filled .search-dialog-field { border-bottom-color: var(--border-subtle); }
 .sd-icon { flex: none; color: #191722; transition: color var(--t-fast); }
-.search-dialog-field:focus-within .sd-icon { color: var(--amber); }
+.search-dialog-field:focus-within .sd-icon { color: var(--play-accent); }
 .search-dialog-field input {
   flex: 1;
   min-width: 0;
@@ -283,6 +294,25 @@ function formatTime(seconds: number) {
   font-size: 12px;
   letter-spacing: 0.06em;
 }
+.sd-login-prompt { gap: 10px; }
+.sd-login-prompt .sd-idle-icon { color: var(--text-muted); }
+.sd-login-prompt strong { color: #191722; font-size: 13px; font-weight: 600; }
+.sd-login-prompt small { color: var(--text-muted); font-size: 10.5px; line-height: 1.7; }
+.sd-login-button {
+  margin-top: 5px;
+  height: 34px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--amber-bright), var(--amber-dim));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--amber) 24%, transparent);
+  transition: filter var(--t-fast), transform var(--t-fast);
+}
+.sd-login-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.search-dialog-field input:disabled { opacity: 0.56; cursor: not-allowed; }
 .sd-state {
   display: flex;
   align-items: center;
@@ -395,6 +425,15 @@ function formatTime(seconds: number) {
   color: #51f53c;
   font-weight: 700;
   
+}
+/* QQ 音乐会员标：浅绿底 + 白字 */
+.vip-tag.qq {
+  padding: 0 4px;
+  border: 1px solid rgba(49, 194, 124, 0.55);
+  border-radius: 4px;
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
 }
 .offline-tag {
   flex: none;

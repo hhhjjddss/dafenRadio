@@ -13,7 +13,7 @@
       <div class="lyric-meta">
         <span class="lyric-title">
           <strong>{{ state.title || '让音乐开始' }}</strong>
-          <i v-if="vipLabel" class="lyric-vip" :class="{ soda: state.platform === 'soda' }">{{ vipLabel }}</i>
+          <i v-if="vipLabel" class="lyric-vip" :class="{ soda: state.platform === 'soda', qq: state.platform === 'qq' && state.vip === 'vip' }">{{ vipLabel }}</i>
           <em v-if="state.artist">- {{ state.artist }}</em>
         </span>
         <span class="lyric-line">
@@ -65,7 +65,7 @@ interface LyricBarState {
   playing: boolean
   loading: boolean
   hasTrack: boolean
-  platform: 'netease' | 'soda'
+  platform: 'netease' | 'soda' | 'qq'
   vip: string
   lyric: string
   favorite: boolean
@@ -89,8 +89,8 @@ const coverBroken = ref(false)
 let offLyricState: (() => void) | null = null
 
 const accentVars = computed(() => ({
-  '--lyric-accent': state.value.platform === 'soda' ? '#12a05a' : '#cf2e3f',
-  '--lyric-accent-soft': state.value.platform === 'soda' ? 'rgba(18, 160, 90, 0.14)' : 'rgba(207, 46, 63, 0.12)'
+  '--lyric-accent': state.value.platform === 'soda' ? '#12a05a' : state.value.platform === 'qq' ? '#3fd692' : '#cf2e3f',
+  '--lyric-accent-soft': state.value.platform === 'soda' ? 'rgba(18, 160, 90, 0.14)' : state.value.platform === 'qq' ? 'rgba(63, 214, 146, 0.14)' : 'rgba(207, 46, 63, 0.12)'
 }))
 
 const vipLabel = computed(() => state.value.vip === 'paid' ? '付费' : state.value.vip === 'vip' ? 'VIP' : '')
@@ -106,7 +106,7 @@ watch(() => state.value.cover, () => { coverBroken.value = false })
 function applyState(next: Partial<LyricBarState> | null) {
   state.value = { ...EMPTY, ...(next || {}) }
   // 独立窗口没有主界面的根节点状态，自己把平台强调色切过来
-  const platform = state.value.platform === 'soda' ? 'soda' : 'netease'
+  const platform = state.value.platform
   if (document.documentElement.dataset.platform !== platform) document.documentElement.dataset.platform = platform
 }
 
@@ -275,12 +275,22 @@ onBeforeUnmount(() => {
    
   letter-spacing: 0.02em;
 }
+/* QQ 音乐会员标：浅绿底 + 白字 */
+.lyric-vip.qq {
+  padding: 0 4px;
+  border: 1px solid rgba(49, 194, 124, 0.55);
+  border-radius: 4px;
+  background: #56ca8e;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 
-/* 当前歌词和播放条一样用平台强调色 */
+/* 当前歌词和播放按钮一样用固定暖玫红 */
 .lyric-line {
   display: block;
   overflow: hidden;
-  color: var(--lyric-accent);
+  color: var(--play-accent);
   font: 500 12.5px/1.35 var(--font-body);
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -320,13 +330,13 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--lyric-accent);
-  box-shadow: 0 5px 12px var(--lyric-accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  background: var(--play-accent);
+  box-shadow: 0 5px 12px var(--play-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
   color: #fff;
 }
 
 .lyric-controls > .lyric-play:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--lyric-accent) 88%, #000);
+  background: var(--play-accent-deep);
   color: #fff;
 }
 
