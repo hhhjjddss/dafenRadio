@@ -21,7 +21,7 @@
 
 ![](https://p.sda1.dev/36/03db456c96b6a54877213e70d9abea3d/image.png)
 
-![](https://p.sda1.dev/36/7569af61f0224aa78084e251d63f68db/image.png)
+![](https://p.sda1.dev/36/19c3885a4a038709c56f937be3004b83/image.png)
 
 ### 探索画布
 
