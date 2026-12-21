@@ -476,8 +476,8 @@ const alwaysOnTop = ref(localStorage.getItem('dafen:always-on-top') === '1')
 const autoPlayRecommended = ref(localStorage.getItem('dafen:auto-play-recommend') !== '0')
 // 节能模式：窗口失去焦点时冻结常驻动画，默认关闭
 const powerSave = ref(localStorage.getItem('dafen:power-save') === '1')
-// 歌词页封面：默认圆形旋转，开启后改为方形静态展示
-const squareCover = ref(localStorage.getItem('dafen:square-cover') === '1')
+// 歌词页封面：默认方形静态展示，可在设置里切回圆形旋转
+const squareCover = ref(localStorage.getItem('dafen:square-cover') !== '0')
 // 歌词页沉浸：隐藏封面与播放控制，只留居中的歌词，默认关闭
 const lyricImmersive = ref(localStorage.getItem('dafen:lyric-immersive') === '1')
 // 歌词页雨效：评论卡片水珠与下雨效果，默认关闭

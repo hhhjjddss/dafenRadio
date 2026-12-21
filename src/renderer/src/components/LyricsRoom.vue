@@ -344,8 +344,9 @@ function deckPageStyle(index: number): CSSProperties {
   }
 }
 
+// 左右无限循环：一直往任一方向滑都能在两页之间来回切换
 function goDeck(index: number) {
-  deckIndex.value = Math.min(DECK_PAGES - 1, Math.max(0, index))
+  deckIndex.value = ((index % DECK_PAGES) + DECK_PAGES) % DECK_PAGES
 }
 
 function onDeckPointerDown(event: PointerEvent) {
@@ -362,10 +363,8 @@ function onDeckPointerDown(event: PointerEvent) {
 function onDeckPointerMove(event: PointerEvent) {
   if (!dragging.value) return
   const delta = event.clientX - dragStartX
-  // 首尾之外加阻尼，拖到头不会一直跟着手走
-  const atStart = deckIndex.value <= 0 && delta > 0
-  const atEnd = deckIndex.value >= DECK_PAGES - 1 && delta < 0
-  dragOffset.value = atStart || atEnd ? delta * 0.32 : delta
+  // 循环切换没有首尾边界，双向都完整跟手
+  dragOffset.value = delta
 }
 
 function onDeckPointerUp() {
